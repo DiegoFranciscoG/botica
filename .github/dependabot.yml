@@ -1,0 +1,20 @@
+# Gleam todavía no está entre los ecosistemas de Dependabot: gleam.toml y manifest.toml se
+# actualizan a mano con `gleam update`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { acciones: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: monthly }
+    groups: { web: { patterns: ["*"] } }
+  - package-ecosystem: pip
+    directory: /forecast
+    schedule: { interval: monthly }
+    groups: { calculo: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    groups: { imagenes: { patterns: ["*"] } }

@@ -1,0 +1,33 @@
+# ---- Secretos y entorno
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# ---- Gleam y Erlang
+build/
+erl_crash.dump
+*.beam
+# ---- Node
+node_modules/
+dist/
+test-results/
+playwright-report/
+# ---- Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+# ---- Compras descargadas
+/data/
+# ---- IDE / SO
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

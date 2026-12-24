@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+**/build
+**/node_modules
+**/dist
+**/test
+**/e2e
+art
+catalogs
+data
+docs
+forecast
+seeds
