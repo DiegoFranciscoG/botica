@@ -1,6 +1,6 @@
 # botica
 
-Qué medicinas compran los hospitales públicos del Ecuador, cuáles ya tocaba comprar y cómo pedir explicaciones por escrito cuando no te las dan. Con contratos públicos que se leen solos cada semana.
+Qué medicinas compran los hospitales públicos del Ecuador, cuáles no han vuelto a comprar y cómo pedir explicaciones por escrito cuando no te las dan. Con contratos públicos que se leen solos cada semana.
 
 [![CI](https://github.com/DiegoFranciscoG/botica/actions/workflows/ci.yml/badge.svg)](https://github.com/DiegoFranciscoG/botica/actions/workflows/ci.yml)
 ![Gleam](https://img.shields.io/badge/Gleam-1.19-FFAFF3)
@@ -31,7 +31,7 @@ Fuentes, fechas y supuestos en [docs/investigacion.md](docs/investigacion.md).
 ## Funcionalidades
 
 - **Quién compró tu medicina.** Buscas una de las 804 de la lista oficial y ves qué hospitales la compraron hace poco, cuántas unidades, qué día y con qué número de proceso.
-- **Qué ya tocaba comprar.** De los contratos anteriores sale cada cuánto compra un hospital cada medicina y desde cuándo está pasado de fecha.
+- **Qué no ha vuelto a comprar.** De los contratos anteriores sale cada cuánto compra un hospital cada medicina y desde cuándo está pasado de fecha. Si dejó de firmar contratos propios, la página dice eso y no señala ninguna.
 - **Pedir explicaciones.** Arma la carta de acceso a la información pública con lo que ya se sabe: tus visitas, la última compra y el abastecimiento publicado. El hospital tiene diez días para contestar. Lo que escribes no sale del navegador.
 - **Anotar tu visita.** Una frase con huecos: a qué farmacia fuiste, a pedir qué y qué pasó. Queda en tu navegador, entra en la carta y se puede borrar.
 - **El mueble.** Un mapa de 24 casilleros, uno por provincia, con el abastecimiento de medicinas vitales y esenciales.
@@ -42,7 +42,7 @@ Fuentes, fechas y supuestos en [docs/investigacion.md](docs/investigacion.md).
 
 ![Anotar una visita: una sola frase con huecos para el hospital, la medicina, lo que pasó y el día](docs/img/avisar.webp)
 
-Las listas de compras no tienen captura aquí porque se llenan con la primera lectura de contratos, y no se rellenan con ejemplos.
+Las listas de compras cambian cada semana. Se ven en la [demo](https://diegofranciscog.github.io/botica/), con contratos reales y su número de proceso.
 
 Cada dato dice de quién es, con su color en toda la página: azul lo oficial, café lo que calcula botica y, con servidor, rosado lo que cuenta la gente.
 
@@ -105,7 +105,7 @@ flowchart LR
 
 ## Modelo de datos
 
-La base de avisos, el boletín y el camino de un contrato a "ya tocaba comprarla" están en [docs/modelo-datos.md](docs/modelo-datos.md), con diagramas y reglas.
+La base de avisos, el boletín y el camino de un contrato a "no la ha vuelto a comprar" están en [docs/modelo-datos.md](docs/modelo-datos.md), con diagramas y reglas.
 
 ## Ejecutar en local
 
@@ -217,8 +217,9 @@ Modelo de amenazas en [SECURITY.md](SECURITY.md).
 ## Decisiones técnicas
 
 - **Nada inventado a la vista.** Antes de la primera lectura la página dice que todavía no hay compras. Una prueba falla si el boletín del repositorio trae alguna.
-- **Lo que no se reconoce no se adivina.** Un contrato que nombra una medicina sin decir la concentración queda fuera, y la página cuenta cuántos fueron.
-- **"Ya tocaba", no "falta".** Una compra tarde no prueba que la bodega esté vacía. La página lo dice con esas palabras.
+- **Lo que no se reconoce no se adivina.** Más de la mitad de los renglones que nombran una medicina de la lista no dicen la concentración. Se muestran con el nombre a secas y cuentan como compra, pero no entran en los plazos ni en el examen.
+- **"No ha vuelto a comprar", no "falta".** Una compra tarde no prueba que la bodega esté vacía. La página lo dice con esas palabras.
+- **No se culpa a quien cambió de forma de comprar.** La primera lectura real señalaba unas 110 medicinas atrasadas en un hospital cuya última compra reconocida era de más de un año antes. La red pública está pasando a comprar de forma centralizada, y eso no consta a nombre de cada hospital. Con seis meses sin contratos propios, o con más de la mitad de sus medicinas atrasadas a la vez, la lista se retira y se explica por qué.
 - **El cálculo tiene que ganarse su lugar.** Si no supera a la regla simple con el 95 % de confianza, la página lo esconde y explica por qué.
 - **El intervalo se sortea por hospital.** Los casos de un mismo hospital se parecen, y contarlos como independientes haría ver al modelo mejor de lo que es.
 - **Casilleros en lugar de un mapa.** Galápagos y Santo Domingo casi no se ven en un mapa. Aquí cada provincia ocupa lo mismo y queda cerca de sus vecinas.

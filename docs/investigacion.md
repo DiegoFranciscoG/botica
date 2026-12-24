@@ -9,6 +9,8 @@ Fuentes consultadas el 24 de diciembre de 2026. La última columna dice qué se 
 | [Lupa Media, abastecimiento por provincia](https://lupa.com.ec/explicativos/noboa-medicos-abastecimiento-medicinas/) | 23 sep 2026 | Porcentaje de medicinas vitales y esenciales de las 24 provincias, corte de junio de 2026, de un informe interno del Ministerio de Salud Pública (MSP). Promedio nacional: 40,1 % de las esenciales y 44,4 % de las vitales. |
 | [Primicias, 22 hospitales](https://www.primicias.ec/sociedad/crisis-salud-hospitales-ministerio-desabastecimiento-emergencia-medicamentos-115190/) | 3 feb 2026 | Abastecimiento por hospital en septiembre y diciembre de 2025, de la Dirección Nacional de Abastecimiento del MSP. |
 | [Primicias, cajas en stock](https://www.primicias.ec/sociedad/ecuador-hospitales-ministerio-salud-abastecimiento-medicamentos-insumos-108158/) | 29 oct 2025 | 822 cajas de paracetamol de 500 mg al 31 de agosto de 2025, con una necesidad de 4,3 millones. |
+| [Primicias, compra centralizada](https://www.primicias.ec/sociedad/ecuador-ministerio-salud-iess-compra-centralizada-medicamentos-intentos-fallidos-114499/) | 23 ene 2026 | El Decreto 289 creó la adquisición por abastecimiento centralizado, solo para la red pública de salud. Explica por qué un hospital puede dejar de tener contratos propios. |
+| [Ministerio de Salud, Hospital Vicente Corral Moscoso](https://www.salud.gob.ec/gobierno-nacional-fortalece-el-abastecimiento-de-medicamentos-en-el-hospital-vicente-corral-moscoso-de-cuenca/) | 8 ene 2026 | Ese hospital recibió 236.446 unidades por la compra centralizada que dispuso el Decreto 108. |
 | [Ecuador Chequea, informes del MSP](https://ecuadorchequea.com/informes-msp-desabastecimiento-medicinas-contratos-sin-financiamiento/) | 23 feb 2026 | Hospitales de Alausí y Loja en diciembre de 2025, y el promedio nacional de 54,3 %. |
 | [Edición Médica, Observatorio Nacional de Enfermedades Catastróficas](https://www.edicionmedica.ec/secciones/salud-publica/cdh-asegura-que-cuatro-de-cada-diez-medicamentos-planificados-no-estan-disponibles-para-los-pacientes-105262) | 21 ago 2026 | Contexto: el abastecimiento de la red pública pasó de 71 % a 59 % entre enero de 2025 y mayo de 2026. |
 
@@ -36,7 +38,7 @@ Lo que enseñaron las órdenes reales y no dice la documentación:
 
 - Las del catálogo electrónico no traen fecha de adjudicación. Vale la del proceso.
 - Su código de medicina viene en `additionalClassifications`, con un punto: `35260.367686`.
-- Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, queda fuera y se cuenta.
+- Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, se muestra con el nombre a secas y no entra en los plazos.
 - Una misma entidad cambia de nombre con los años. Lo que no cambia es su RUC.
 - En esas órdenes, desde 2022 casi ningún hospital repite la compra de insulina por catálogo. "No consta otra compra" puede querer decir que ahora compra por otra vía.
 
@@ -90,7 +92,13 @@ Lo que no se pudo comprobar en una fuente oficial. Conviene revisarlo antes de u
 
 - El 24 de diciembre de 2026 [`datos.yml`](../.github/workflows/datos.yml) descargó y leyó los nueve
   archivos de 2018 a 2026, unos 800 MB, en ocho minutos. Las compras llegaban al 7 de noviembre.
-- Esa lectura usó la primera versión del lector, que dejaba fuera las órdenes descritas solo con el nombre
-  genérico. Falta repetirla con la actual. El resultado queda en el resumen del flujo y en la página
-  "Cómo sabemos": cuántos renglones se leyeron, cuántos quedaron fuera y por qué.
-- El cálculo de riesgo vuelve a dar examen en cada lectura. Con insulina no aportó nada y no se publicó.
+- La segunda lectura, el mismo día y con el lector corregido, revisó 582.891 renglones de productos
+  farmacéuticos y reconoció 88.098 compras de 269 entidades. Otros 97.961 daban el nombre de la medicina sin
+  la concentración, 63.967 no estaban en la lista y 13.802 tenían una fecha imposible.
+- El cálculo de riesgo dio examen con 144.749 casos de 279 entidades y no se publicó. Le ganó a la regla
+  simple por 4,1 % (error de Brier de 0,0612 contra 0,0638), pero en 94 de cada 100 casos la compra no llegó
+  en 90 días: avisar que casi todo seguirá igual no le sirve a nadie.
+- Siete órdenes de insulina glargina de la página, de siete hospitales, coinciden en número de proceso y fecha
+  con [otra extracción](https://github.com/andresalmeida/a-medias-no-cuenta) de los mismos datos abiertos. El
+  buscador del SERCOP no respondió, así que ninguna se comparó con el contrato firmado.
+- Falta ver con todos los contratos cuántos hospitales dejaron de comprar por su cuenta.

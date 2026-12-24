@@ -91,12 +91,17 @@ erDiagram
         string id PK "del catálogo, o el RUC de la entidad"
         string network "MSP, IESS o vacío si llegó con sus contratos"
         int tracked "parejas con compras"
-        int late "compras atrasadas"
+        int late "compras atrasadas que se muestran"
+        date last_on "último contrato de cualquier medicina"
+        string habit "holds, quiet o changed"
+        int usual "medicinas que compraba seguido"
+        int overdue "de esas, cuántas pasaron su plazo"
     }
     MEDICINE_ITEM {
         string id PK
         string form
         string strength
+        string generic "el nombre a secas"
         int tracked
     }
     READING {
@@ -105,13 +110,14 @@ erDiagram
     }
     ENTRY {
         date last_on "última compra"
-        int units
+        int units "vacía si el contrato no la detalla"
         string process "número en el SERCOP"
         int purchases
         int every_days "cada cuánto compra; vacío con menos de tres compras"
         date due_on "cuándo tocaba"
         bool late
         int risk "de cada 100; vacío si no pasó el examen"
+        bool unclear "el contrato no dice la concentración"
     }
     BOUGHT {
         string hospital FK
@@ -141,7 +147,7 @@ erDiagram
 | `hospitals/<id>.json` | Compras de ese hospital, de la más preocupante a la menos |
 | `medicines/<id>.json` | Las mismas compras, vistas desde la medicina |
 
-### De los contratos a "ya tocaba comprarla"
+### De los contratos a "no la ha vuelto a comprar"
 
 1. Se leen los procesos adjudicados de entidades de salud. Lo que no tiene fecha posible, cantidad o medicina reconocible se descarta y se cuenta.
 2. Las compras de la misma medicina en el mismo hospital separadas por menos de 30 días son una sola.
@@ -153,6 +159,17 @@ erDiagram
 
 Una pareja sin compras en 900 días sale de las listas: lo más probable es que ese hospital ya no compre
 esa medicina por contrato propio.
+
+Tampoco se dice que a un hospital le tocaba comprar en tres casos:
+
+| Caso | Cómo se reconoce | Qué se muestra |
+|---|---|---|
+| Dejó de comprar por su cuenta (`quiet`) | Ningún contrato de ningún producto farmacéutico en 180 días | Desde cuándo no tiene contratos propios |
+| Cambió su forma de comprar (`changed`) | Al menos 10 medicinas de compra repetida y más de la mitad atrasadas | Cuántas de cuántas, sin nombrarlas |
+| Compró la misma medicina sin decir la concentración | Un contrato más nuevo que da solo el nombre | Esa compra, con el nombre a secas |
+
+En las subastas la cantidad "1" suele ser el lote completo. Ahí la página dice "sin cantidad detallada".
+Los 180 días, las 10 medicinas y la mitad son decisiones del proyecto, no reglas del SERCOP.
 
 ### Cuándo un boletín nuevo reemplaza al anterior
 
@@ -172,4 +189,4 @@ esa medicina por contrato propio.
 | [`hospitals.csv`](../catalogs/hospitals.csv) | 40 | MSP, IESS, Primicias y Ecuador Chequea |
 | [`medicines.csv`](../catalogs/medicines.csv) | 804 | Lista de productos del SERCOP, con `botica-forecast catalog` |
 | [`other_names.csv`](../catalogs/other_names.csv) | 2 | Otros nombres con que los contratos llaman a la insulina |
-| [`sources.csv`](../catalogs/sources.csv) | 7 | Las fuentes que cita la página |
+| [`sources.csv`](../catalogs/sources.csv) | 8 | Las fuentes que cita la página |
