@@ -1,0 +1,346 @@
+//// El boletín: lo que arma `forecast/` y leen el servidor y la página.
+
+import botica_core/day.{type Day}
+import gleam/dynamic/decode.{type Decoder}
+import gleam/int
+import gleam/list
+import gleam/option.{type Option}
+import gleam/string
+
+/// `Sample` marca el boletín de muestra: sus compras y hospitales "de Muestra" son inventados.
+pub type Kind {
+  Real
+  Sample
+}
+
+pub type Index {
+  Index(
+    kind: Kind,
+    generated_on: Day,
+    purchases_to: Day,
+    horizon_days: Int,
+    provinces: List(Province),
+    hospitals: List(Hospital),
+    medicines: List(Medicine),
+    sources: List(Source),
+    model: Model,
+  )
+}
+
+pub type Province {
+  Province(
+    id: String,
+    name: String,
+    /// Casillero en el mueble ancho (6 × 4) y en el alto (4 × 6): columna y fila.
+    wide: #(Int, Int),
+    tall: #(Int, Int),
+    essential: Float,
+    vital: Float,
+  )
+}
+
+pub type Hospital {
+  Hospital(
+    id: String,
+    name: String,
+    city: String,
+    province: String,
+    network: String,
+    sample: Bool,
+    source: String,
+    readings: List(Reading),
+    late: Int,
+    tracked: Int,
+  )
+}
+
+pub type Reading {
+  Reading(month: String, percent: Int)
+}
+
+pub type Medicine {
+  Medicine(
+    id: String,
+    name: String,
+    form: String,
+    strength: String,
+    tracked: Int,
+  )
+}
+
+pub type Source {
+  Source(
+    id: String,
+    title: String,
+    publisher: String,
+    published_on: String,
+    url: String,
+  )
+}
+
+pub type Model {
+  Model(
+    published: Bool,
+    reasons: List(String),
+    test_from: String,
+    test_to: String,
+    cases: Int,
+    hospitals: Int,
+    base_rate: Float,
+    brier_model: Float,
+    brier_rule: Float,
+    skill: Float,
+    skill_low: Float,
+    skill_high: Float,
+    calibration_error: Float,
+    calibration: List(Bin),
+  )
+}
+
+pub type Bin {
+  Bin(from: Float, to: Float, cases: Int, said: Float, happened: Float)
+}
+
+/// Una medicina en un hospital (o al revés, según el archivo): qué se compró y qué se espera.
+pub type Entry {
+  Entry(
+    id: String,
+    last_on: Day,
+    every_days: Int,
+    due_on: Day,
+    purchases: Int,
+    late: Bool,
+    /// De cada 100 casos parecidos, cuántos siguieron sin compra. Solo si el modelo pasó la prueba.
+    risk: Option(Int),
+  )
+}
+
+pub fn index_decoder() -> Decoder(Index) {
+  use kind <- decode.field("kind", kind_decoder())
+  use generated_on <- decode.field("generated_on", day_decoder())
+  use purchases_to <- decode.field("purchases_to", day_decoder())
+  use horizon_days <- decode.field("horizon_days", decode.int)
+  use provinces <- decode.field("provinces", decode.list(province_decoder()))
+  use hospitals <- decode.field("hospitals", decode.list(hospital_decoder()))
+  use medicines <- decode.field("medicines", decode.list(medicine_decoder()))
+  use sources <- decode.field("sources", decode.list(source_decoder()))
+  use model <- decode.field("model", model_decoder())
+  decode.success(Index(
+    kind:,
+    generated_on:,
+    purchases_to:,
+    horizon_days:,
+    provinces:,
+    hospitals:,
+    medicines:,
+    sources:,
+    model:,
+  ))
+}
+
+fn kind_decoder() -> Decoder(Kind) {
+  use text <- decode.then(decode.string)
+  case text {
+    "real" -> decode.success(Real)
+    "sample" -> decode.success(Sample)
+    _ -> decode.failure(Sample, "Kind")
+  }
+}
+
+pub fn day_decoder() -> Decoder(Day) {
+  use text <- decode.then(decode.string)
+  case day.parse(text) {
+    Ok(value) -> decode.success(value)
+    Error(_) -> decode.failure(day.from_number(0), "Day")
+  }
+}
+
+fn number_decoder() -> Decoder(Float) {
+  decode.one_of(decode.float, [decode.map(decode.int, int.to_float)])
+}
+
+fn pair_decoder() -> Decoder(#(Int, Int)) {
+  use column <- decode.field(0, decode.int)
+  use row <- decode.field(1, decode.int)
+  decode.success(#(column, row))
+}
+
+fn province_decoder() -> Decoder(Province) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use wide <- decode.field("wide", pair_decoder())
+  use tall <- decode.field("tall", pair_decoder())
+  use essential <- decode.field("essential", number_decoder())
+  use vital <- decode.field("vital", number_decoder())
+  decode.success(Province(id:, name:, wide:, tall:, essential:, vital:))
+}
+
+fn hospital_decoder() -> Decoder(Hospital) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use city <- decode.field("city", decode.string)
+  use province <- decode.field("province", decode.string)
+  use network <- decode.field("network", decode.string)
+  use sample <- decode.field("sample", decode.bool)
+  use source <- decode.field("source", decode.string)
+  use readings <- decode.field("readings", decode.list(reading_decoder()))
+  use late <- decode.field("late", decode.int)
+  use tracked <- decode.field("tracked", decode.int)
+  decode.success(Hospital(
+    id:,
+    name:,
+    city:,
+    province:,
+    network:,
+    sample:,
+    source:,
+    readings:,
+    late:,
+    tracked:,
+  ))
+}
+
+fn reading_decoder() -> Decoder(Reading) {
+  use month <- decode.field("month", decode.string)
+  use percent <- decode.field("percent", decode.int)
+  decode.success(Reading(month:, percent:))
+}
+
+fn medicine_decoder() -> Decoder(Medicine) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use form <- decode.field("form", decode.string)
+  use strength <- decode.field("strength", decode.string)
+  use tracked <- decode.field("tracked", decode.int)
+  decode.success(Medicine(id:, name:, form:, strength:, tracked:))
+}
+
+fn source_decoder() -> Decoder(Source) {
+  use id <- decode.field("id", decode.string)
+  use title <- decode.field("title", decode.string)
+  use publisher <- decode.field("publisher", decode.string)
+  use published_on <- decode.field("published_on", decode.string)
+  use url <- decode.field("url", decode.string)
+  decode.success(Source(id:, title:, publisher:, published_on:, url:))
+}
+
+fn model_decoder() -> Decoder(Model) {
+  use published <- decode.field("published", decode.bool)
+  use reasons <- decode.field("reasons", decode.list(decode.string))
+  use test_from <- decode.field("test_from", decode.string)
+  use test_to <- decode.field("test_to", decode.string)
+  use cases <- decode.field("cases", decode.int)
+  use hospitals <- decode.field("hospitals", decode.int)
+  use base_rate <- decode.field("base_rate", number_decoder())
+  use brier_model <- decode.field("brier_model", number_decoder())
+  use brier_rule <- decode.field("brier_rule", number_decoder())
+  use skill <- decode.field("skill", number_decoder())
+  use skill_low <- decode.field("skill_low", number_decoder())
+  use skill_high <- decode.field("skill_high", number_decoder())
+  use calibration_error <- decode.field("calibration_error", number_decoder())
+  use calibration <- decode.field("calibration", decode.list(bin_decoder()))
+  decode.success(Model(
+    published:,
+    reasons:,
+    test_from:,
+    test_to:,
+    cases:,
+    hospitals:,
+    base_rate:,
+    brier_model:,
+    brier_rule:,
+    skill:,
+    skill_low:,
+    skill_high:,
+    calibration_error:,
+    calibration:,
+  ))
+}
+
+fn bin_decoder() -> Decoder(Bin) {
+  use from <- decode.field("from", number_decoder())
+  use to <- decode.field("to", number_decoder())
+  use cases <- decode.field("cases", decode.int)
+  use said <- decode.field("said", number_decoder())
+  use happened <- decode.field("happened", number_decoder())
+  decode.success(Bin(from:, to:, cases:, said:, happened:))
+}
+
+pub fn entries_decoder() -> Decoder(List(Entry)) {
+  decode.list({
+    use id <- decode.field("id", decode.string)
+    use last_on <- decode.field("last_on", day_decoder())
+    use every_days <- decode.field("every_days", decode.int)
+    use due_on <- decode.field("due_on", day_decoder())
+    use purchases <- decode.field("purchases", decode.int)
+    use late <- decode.field("late", decode.bool)
+    use risk <- decode.field("risk", decode.optional(decode.int))
+    decode.success(Entry(
+      id:,
+      last_on:,
+      every_days:,
+      due_on:,
+      purchases:,
+      late:,
+      risk:,
+    ))
+  })
+}
+
+pub fn find_hospital(index: Index, id: String) -> Result(Hospital, Nil) {
+  list.find(index.hospitals, fn(h) { h.id == id })
+}
+
+pub fn find_medicine(index: Index, id: String) -> Result(Medicine, Nil) {
+  list.find(index.medicines, fn(m) { m.id == id })
+}
+
+pub fn find_province(index: Index, id: String) -> Result(Province, Nil) {
+  list.find(index.provinces, fn(p) { p.id == id })
+}
+
+pub fn find_source(index: Index, id: String) -> Result(Source, Nil) {
+  list.find(index.sources, fn(s) { s.id == id })
+}
+
+/// "Losartán 50 mg", o "Clotrimazol 1 %, semisólido cutáneo" cuando la forma no es la de siempre.
+pub fn medicine_label(medicine: Medicine) -> String {
+  let label = medicine.name <> " " <> medicine.strength
+  case medicine.form {
+    "Sólido oral" -> label
+    form -> label <> ", " <> plain_form(form)
+  }
+}
+
+/// La forma farmacéutica en palabras de la calle.
+pub fn plain_form(form: String) -> String {
+  case form {
+    "Sólido oral" | "Sólido oral (tableta ranurada)" -> "tabletas o cápsulas"
+    "Sólido oral (cápsula blanda)" -> "cápsulas blandas"
+    "Sólido oral (dispersable)" -> "tabletas para disolver en agua"
+    "Sólido oral (sublingual)" -> "tabletas para poner bajo la lengua"
+    "Sólido oral (liberación prolongada)"
+    | "Sólido oral (liberación controlada)" -> "tabletas de liberación lenta"
+    "Sólido oral (polvo)" | "Sólido oral (gránulos)" -> "polvo para tomar"
+    "Líquido oral" -> "jarabe o gotas"
+    "Líquido oral (solución bucal)" -> "enjuague bucal"
+    "Líquido parenteral"
+    | "Sólido parenteral"
+    | "Líquido parenteral / Sólido parenteral" -> "inyectable"
+    "Sólido parenteral (implante subdérmico)" -> "implante bajo la piel"
+    "Líquido para inhalación" | "Sólido para inhalación" -> "inhalador"
+    "Líquido para nebulización" -> "para nebulizar"
+    "Líquido intratraqueal" -> "por el tubo de respiración"
+    "Semisólido cutáneo" | "Semisólido cutáneo / Líquido cutáneo" ->
+      "crema o ungüento"
+    "Líquido cutáneo" -> "loción para la piel"
+    "Líquido cutáneo (champú)" -> "champú"
+    "Sólido cutáneo (parche transdérmico)" -> "parche"
+    "Líquido oftálmico" -> "gotas para los ojos"
+    "Semisólido oftálmico" -> "ungüento para los ojos"
+    "Sólido vaginal" -> "óvulos o tabletas vaginales"
+    "Semisólido vaginal" -> "crema vaginal"
+    "Sólido rectal" -> "supositorios"
+    other -> string.lowercase(other)
+  }
+}
