@@ -193,12 +193,12 @@ La pregunta es: esta compra ya va tarde, ¿seguirá sin llegar en tres meses? Co
 
 | Compras reales | Casos | Error de la regla | Error del cálculo | ¿Se publica? |
 |---|---|---|---|---|
-| Todas las medicinas, de 2018 al 7 de noviembre de 2026 | 66.619 de 279 entidades | 0,0725 | 0,0592 | No |
+| Todas las medicinas, de 2018 al 7 de noviembre de 2026 | 67.554 de 282 entidades | 0,0736 | 0,0612 | No |
 | Solo insulina, de 2015 a 2024 | 3.935 de 321 entidades | 0,0470 | 0,0343 | No |
 
 El error es el de Brier: más bajo es mejor. En los dos casos el cálculo gana y aun así no se publica: en 94 y 97 de cada 100 la compra siguió sin llegar, y decirlo una por una no agrega nada. De ahí salieron dos condiciones nuevas del examen: la regla compite también hecha solo con lo más reciente, y el resultado tiene que variar de un caso a otro.
 
-Con todas las medicinas hay otra razón: sus porcentajes se apartan en promedio 8,8 puntos de lo que después pasó. Los trimestres con meses que le faltan a la fuente quedan fuera del examen.
+Con todas las medicinas hay otra razón: sus porcentajes se apartan en promedio 9,3 puntos de lo que después pasó. Los trimestres con meses que le faltan a la fuente quedan fuera del examen.
 
 El examen se repite con cada lectura y su resultado sale en la página "Cómo sabemos". Si no pasa, la página enseña las compras y los plazos, sin probabilidades.
 

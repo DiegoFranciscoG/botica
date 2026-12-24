@@ -40,8 +40,8 @@ Lo que enseñaron las órdenes reales y no dice la documentación:
 - Su código de medicina viene en `additionalClassifications`, con un punto: `35260.367686`.
 - Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, se muestra con el nombre a secas y no entra en los plazos.
 - Una misma entidad cambia de nombre con los años. Lo que no cambia es su RUC.
-- Desde 2024 muchas subastas anotan el renglón con el nombre del grupo, "Medicamentos para usos terapéuticos o profilácticos", y no con la medicina. El nombre queda, si acaso, en el título del proceso, y se busca ahí. Son menos de lo que parecía: en una muestra de 20 lotes de 2025 eran 5, y en la lectura completa solo 162 renglones se quedaron sin nombre. Otros 250, desde 2025, dicen "varios", un capítulo del cuadro nacional o "revisar especificaciones".
-- Más de la mitad de los renglones que nombran una medicina de la lista no dicen la concentración. Muchos traen un código anterior, que empieza por 35250. Si el título de la orden la dice, se toma de ahí.
+- Desde 2024 muchas subastas anotan el renglón con el nombre del grupo, "Medicamentos para usos terapéuticos o profilácticos", y no con la medicina. El nombre queda, si acaso, en el título del proceso, y se busca ahí. En la última lectura 681 renglones se quedaron sin nombre: dicen "varios", un capítulo del cuadro nacional o "revisar especificaciones".
+- Más de la mitad de los renglones que nombran una medicina de la lista no dicen la concentración. Muchos traen un código anterior, que empieza por 35250. Si el título de la orden la dice, se toma de ahí, pero casi nunca la dice: en la última lectura quedaron 100.797 sin ella.
 - La salud de la Armada y la de la Policía compran con nombres que no dicen "hospital". La [Dirección Nacional de Atención Integral en Salud](https://isspol.org.ec/wp-content/uploads/2025/06/14._informe_impacto_presupuestario_te_ho_se_es-signed0497640001746114402.pdf) es de la Policía Nacional.
 - Los códigos que empiezan por 3529 son insumos y no medicinas, aunque el clasificador los ponga junto a ellas.
 - En Latacunga y en Ambato hay dos hospitales generales, uno del Ministerio y otro del IESS. El RUC los separa: [0560005770001](https://salud.gob.ec/wp-content/uploads/2020/10/INFORME-FINAL-HOSPITAL-LATACUNGA.pdf) es el del Ministerio en Latacunga; [0560012550001](https://iess.gob.ec/documents/10162/25833327/INFORME+RENDICION+DE+CUENTAS+UNIDADES+MEDICAS+HOSPITAL+GENERAL+LATACUNGA) y [1865020860001](https://iess.gob.ec/documents/10162/22356701/INFORME+DE+RENDICION+DE+CUENTAS+HOSPITAL+GENERAL+AMBATO) son los del IESS.
@@ -81,8 +81,8 @@ Solo faltan las órdenes de catálogo: subastas sí hay, por lo menos en los mes
 | [El Mercurio, 27 may 2026](https://elmercurio.com.ec/?p=1258921) | El Decreto Ejecutivo 393 creó la Empresa Pública de Abastecimiento, Infraestructura y Logística en Salud, AIL E.P., para comprar y distribuir medicinas. |
 | [Primicias, 15 oct 2026](https://www.primicias.ec/sociedad/asignacion-presupuesto-compra-medicamentos-empresa-publica-ail-ministerio-salud-135043/) | El Ministerio le asignó 17 millones de dólares para su primera compra, destinada a los establecimientos de su red. |
 
-En el registro ya hay 35 renglones de medicinas a nombre de AIL E.P. hasta el 7 de noviembre de 2026. Desde
-entonces, lo que compre la matriz ya no cuenta toda la historia: botica mira a las dos.
+En el registro ya constan 34 medicinas compradas por AIL E.P., todas entre el 16 y el 23 de octubre de 2026. En
+79 lugares de la red es la compra más nueva de alguna medicina que ellos compraban.
 
 ## Hospitales
 
@@ -134,24 +134,22 @@ Lo que no se pudo comprobar en una fuente oficial. Conviene revisarlo antes de u
 
 - El 24 de diciembre de 2026 [`datos.yml`](../.github/workflows/datos.yml) descargó y leyó los nueve
   archivos de 2018 a 2026, unos 800 MB, en ocho minutos. Las compras llegaban al 7 de noviembre.
-- La tercera lectura, el mismo día y con el lector corregido, revisó 582.891 renglones de productos
-  farmacéuticos y reconoció 88.240 compras de 273 entidades. Otros 100.581 daban el nombre de la medicina sin
-  la concentración, 4.768 no estaban en la lista, 62.985 no eran medicinas y 13.821 tenían una fecha imposible.
-- El cálculo de riesgo dio examen con 66.619 casos de 279 entidades, sin los trimestres que tienen meses
-  faltantes, y no se publicó. Le ganó a la regla simple por 18,4 % (error de Brier de 0,0592 contra 0,0725),
-  pero en 94 de cada 100 casos la compra no llegó en 90 días, y sus porcentajes se apartan en promedio 8,8
+- La cuarta lectura, el mismo día y con el lector de esta versión, revisó 582.891 renglones de productos
+  farmacéuticos y reconoció 89.137 compras de 277 entidades. Otros 100.797 daban el nombre de la medicina sin
+  la concentración, 4.186 no estaban en la lista, 63.308 no eran medicinas y 13.837 tenían una fecha imposible.
+- El cálculo de riesgo dio examen con 67.554 casos de 282 entidades, sin los trimestres que tienen meses
+  faltantes, y no se publicó. Le ganó a la regla simple por 16,8 % (error de Brier de 0,0612 contra 0,0736),
+  pero en 94 de cada 100 casos la compra no llegó en 90 días, y sus porcentajes se apartan en promedio 9,3
   puntos de lo que después pasó.
 - Siete órdenes de insulina glargina de la página, de siete hospitales, coinciden en número de proceso y fecha
   con [otra extracción](https://github.com/andresalmeida/a-medias-no-cuenta) de los mismos datos abiertos. El
   buscador del SERCOP no respondió, así que ninguna se comparó con el contrato firmado.
-- 82 de 273 entidades tienen lista de lo que no han vuelto a comprar; con la lectura anterior eran 26 de 272.
-  De las demás, 68 no tienen contratos en seis meses, 17 se atrasan en más de la mitad y 106 no tienen atrasos
-  que mostrar. En 97 se ve además qué compró después el Ministerio.
-- En el Hospital Vicente Corral Moscoso, de 105 medicinas atrasadas quedan 5; de las que compraba, 146 las
-  compró después el Ministerio.
-- En ninguna de esas 5 consta una compra posterior de la matriz. Con la lectura anterior se revisaron igual las 4
-  del Homero Castanier Crespo y las de los dos hospitales de especialidades del IESS con más contratos: en
-  ninguna constaba una compra posterior de la misma presentación.
+- 83 de 277 entidades tienen lista de lo que no han vuelto a comprar. Antes de contar los meses faltantes y las
+  compras del Ministerio eran 26 de 272. De las demás, 69 no tienen contratos en seis meses, 17 se atrasan en
+  más de la mitad y 108 no tienen atrasos que mostrar. En 102 se ve además qué se compró después para su red.
+- Las compras de AIL E.P. no sacaron ninguna medicina de esas listas. Son la más nueva en 410 casos, y en 347 la
+  matriz ya la había comprado antes; en el resto no había atraso. Sí cambian qué compra cita la carta.
+- En el Hospital Vicente Corral Moscoso, de 105 medicinas atrasadas quedan 4; de las que compraba, 151 las
+  compraron después la matriz o AIL E.P. En ninguna de las 4 consta una compra posterior de ninguna de las dos.
 - El lector nuevo se probó con 5.783 órdenes de catálogo de insulina, sin perder ninguna, y con el título real de 176
   subastas: encuentra la medicina en 97. Las otras 79 no la dicen o compran otra cosa, como bombas de insulina.
-- Falta medir en GitHub cuántas concentraciones se recuperan del título y qué cambian las compras de AIL E.P.
