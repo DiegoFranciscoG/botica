@@ -1,0 +1,124 @@
+openapi: 3.1.1
+info:
+  title: botica
+  version: 1.0.0
+  description: Avisos anónimos sobre medicinas en hospitales públicos del Ecuador.
+  license: { name: MIT, identifier: MIT }
+servers:
+  - url: http://localhost:8000
+security: []
+paths:
+  /api/v1/reports:
+    get:
+      operationId: listReports
+      summary: Avisos vigentes
+      description: Junta los avisos de los últimos 21 días por hospital y medicina, hasta 1000 parejas.
+      parameters:
+        - { name: hospital, in: query, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: medicine, in: query, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "200":
+          description: Conteos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [window_days, threshold, reports]
+                properties:
+                  window_days: { type: integer, const: 21 }
+                  threshold: { type: integer, const: 3 }
+                  reports: { type: array, items: { $ref: "#/components/schemas/Tally" } }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createReport
+      summary: Contar una visita
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Report" }
+            example:
+              hospital: vicente-corral-moscoso
+              medicine: losartan-solido-oral-50-mg
+              outcome: missing
+              visited_on: "2026-12-24"
+      responses:
+        "201":
+          description: Cómo quedó el conteo de esa pareja
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tally" }
+        "409": { description: Ya hay dos avisos desde esa conexión, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "413": { description: El cuerpo pasa de 2 KB }
+        "415": { description: El cuerpo no es JSON }
+        "422": { description: Falta un dato o no está en la lista, content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "429":
+          description: Demasiados avisos seguidos
+          headers: { retry-after: { schema: { type: integer } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/reports/stream:
+    get:
+      operationId: streamReports
+      summary: Novedades en vivo
+      description: |
+        Server-Sent Events. `report` trae un `Tally` cada vez que alguien avisa; `alive` llega cada 25
+        segundos para mantener abierta la conexión.
+      responses:
+        "200": { description: Eventos, content: { text/event-stream: { schema: { type: string } } } }
+  /api/v1/reports.csv:
+    get:
+      operationId: exportReports
+      summary: Datos abiertos
+      description: Solo parejas confirmadas por tres personas o más.
+      responses:
+        "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /health:
+    get:
+      operationId: health
+      summary: Estado del servidor y la base
+      responses:
+        "200": { description: Todo responde }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  responses:
+    Unavailable:
+      description: La base de datos no responde
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Id: { type: string, pattern: "^[a-z0-9-]{1,120}$" }
+    Report:
+      type: object
+      required: [hospital, medicine, outcome, visited_on]
+      properties:
+        hospital: { $ref: "#/components/schemas/Id" }
+        medicine: { $ref: "#/components/schemas/Id" }
+        outcome: { type: string, enum: [missing, partial, found] }
+        visited_on: { type: string, format: date, description: Hoy o los últimos 14 días }
+    Tally:
+      oneOf:
+        - type: object
+          title: Faltan avisos
+          required: [status, hospital, medicine, needed]
+          properties:
+            status: { const: waiting }
+            hospital: { $ref: "#/components/schemas/Id" }
+            medicine: { $ref: "#/components/schemas/Id" }
+            needed: { type: integer, minimum: 1, maximum: 3 }
+        - type: object
+          title: Confirmado
+          required: [status, hospital, medicine, missing, partial, found, last_visit]
+          properties:
+            status: { const: confirmed }
+            hospital: { $ref: "#/components/schemas/Id" }
+            medicine: { $ref: "#/components/schemas/Id" }
+            missing: { type: integer }
+            partial: { type: integer }
+            found: { type: integer }
+            last_visit: { type: string, format: date }
+    Problem:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string, description: Explicación en español, lista para mostrar }

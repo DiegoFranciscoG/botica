@@ -1,0 +1,29 @@
+### Peticiones de ejemplo. Se abren con VS Code (REST Client) o IntelliJ.
+@servidor = http://localhost:8000
+
+### Estado
+GET {{servidor}}/health
+
+### Todo lo vigente
+GET {{servidor}}/api/v1/reports
+
+### Un hospital de la muestra
+GET {{servidor}}/api/v1/reports?hospital=hospital-de-muestra-mortino-023
+
+### Contar una visita (cambia la fecha: tiene que ser de los últimos 14 días)
+POST {{servidor}}/api/v1/reports
+Content-Type: application/json
+
+{
+  "hospital": "hospital-de-muestra-capuli-007",
+  "medicine": "paracetamol-solido-oral-500-mg",
+  "outcome": "missing",
+  "visited_on": "2026-12-24"
+}
+
+### Datos abiertos
+GET {{servidor}}/api/v1/reports.csv
+
+### En vivo
+GET {{servidor}}/api/v1/reports/stream
+Accept: text/event-stream
