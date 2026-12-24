@@ -93,6 +93,7 @@ def update(
         for name in ("hospitals", "medicines"):
             shutil.rmtree(target / name, ignore_errors=True)
             shutil.copytree(fresh / name, target / name)
+        shutil.copy(fresh / "unplaced.json", target / "unplaced.json")
         bulletin.save_index(target, index)
     return index
 

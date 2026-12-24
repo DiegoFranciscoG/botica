@@ -6,20 +6,25 @@ Lo que se sabe de la fuente y se respeta aquí:
 - Las órdenes del catálogo electrónico no traen fecha de adjudicación: vale la del proceso. Su código
   oficial viene en `additionalClassifications`, escrito con un punto ("35260.367686").
 - Muchas órdenes describen la medicina solo con su nombre, sin forma ni concentración.
+- Desde 2024 muchas subastas anotan "Medicamentos para usos terapéuticos o profilácticos" en vez de la
+  medicina. El nombre queda, si acaso, en la descripción del proceso (`tender.description`).
+- Le faltan meses enteros de órdenes de catálogo. En esos meses no constar no es no haber comprado.
+- Los códigos 3529 son insumos: gasas, guantes, reactivos. No cuentan como compra de medicinas.
 - Hay adjudicaciones con fecha posterior a la publicación o imposibles: se descartan y se cuentan.
 - `unit.value.amount` significa precio unitario o total del renglón según el procedimiento. Botica
   no usa precios, solo fechas y cantidades, para no arrastrar esa ambigüedad.
 """
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from statistics import median
 
 import duckdb
 
-from .names import HospitalMatcher, MedicineMatcher, is_health_buyer, slug
+from .names import HospitalMatcher, MedicineMatcher, dose_of, is_health_buyer, plain, slug
 
 _COLUMNS = """{
     ocid: 'VARCHAR', date: 'VARCHAR',
@@ -27,17 +32,19 @@ _COLUMNS = """{
     awards: 'STRUCT(id VARCHAR, "date" VARCHAR, status VARCHAR, items STRUCT(description VARCHAR,
              quantity DOUBLE, classification STRUCT(id VARCHAR),
              additionalClassifications STRUCT(id VARCHAR)[])[])[]',
-    parties: 'STRUCT(id VARCHAR, address STRUCT(region VARCHAR))[]'
+    parties: 'STRUCT(id VARCHAR, address STRUCT(region VARCHAR))[]',
+    tender: 'STRUCT(description VARCHAR)'
 }"""
 
 _QUERY = f"""
 with process as (
-    select ocid, buyer, awards, parties, try_cast(left("date", 10) as date) as released_on
+    select ocid, buyer, awards, parties, trim(tender.description) as subject,
+           try_cast(left("date", 10) as date) as released_on
     from read_json($files, format = 'newline_delimited', columns = {_COLUMNS},
                    ignore_errors = true, maximum_object_size = 67108864)
     where ocid is not null and buyer.name is not null
 ), award as (
-    select ocid, split_part(buyer.id, '-', 3) as ruc, trim(buyer.name) as buyer, released_on,
+    select ocid, split_part(buyer.id, '-', 3) as ruc, trim(buyer.name) as buyer, released_on, subject,
            list_filter(parties, lambda p: p.id = buyer.id)[1].address.region as region,
            unnest(awards) as award
     from process
@@ -49,13 +56,28 @@ with process as (
 select distinct ocid, ruc, buyer, region, bought_on, released_on,
        list_prepend(item.classification.id,
                     list_transform(item.additionalClassifications, lambda c: c.id)) as codes,
-       trim(item.description) as description, item.quantity as units
+       trim(item.description) as description, item.quantity as units, subject
 from item
 where coalesce(status, 'active') in ('active', 'pending')
   and (item.classification.id is null or item.classification.id like '352%'
        or len(list_filter(item.additionalClassifications, lambda c: c.id like '352%')) > 0)
 order by ocid, description, units
 """
+
+
+_ORDERS = """
+select left("date", 7) as month, count(*) filter (where ocid like 'ocds-%-CE-%') as orders
+from read_json($files, format = 'newline_delimited', columns = {ocid: 'VARCHAR', date: 'VARCHAR'},
+               ignore_errors = true, maximum_object_size = 67108864)
+where try_cast(left("date", 10) as date) is not null
+group by month order by month
+"""
+# Con menos órdenes de catálogo al mes no se puede distinguir un mes flojo de uno que falta.
+MIN_ORDERS = 500
+
+# Código de un grupo entero ("35260.00.1") y no de una medicina ("35260.367686").
+_WHOLE_GROUP = re.compile(r"352[1-7]\d00\d{0,2}")
+_GROUP_NAME = re.compile(r"^(OTROS |OTRAS )?(MEDICAMENTOS?|FARMACOS?|PRODUCTOS FARMACEUTICOS)\b")
 
 
 @dataclass(frozen=True)
@@ -79,11 +101,17 @@ class Reading:
     purchases: list[Purchase] = field(default_factory=list)
     # Compras que dan el nombre de la medicina y no la concentración. `medicine` lleva solo el nombre.
     unclear: list[Purchase] = field(default_factory=list)
-    # Último contrato de cada entidad por cualquier producto farmacéutico, esté o no en la lista.
+    # Contratos de medicinas que no dicen de cuál: entidad → proceso → fecha.
+    unnamed: dict[str, dict[str, date]] = field(default_factory=dict)
+    # Último contrato de medicinas de cada entidad, estén o no en la lista.
     last_seen: dict[str, date] = field(default_factory=dict)
     # Entidades de salud que no están en el catálogo: RUC → (nombre, provincia).
     new_hospitals: dict[str, tuple[str, str]] = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
+    # Meses ("2025-04") sin ninguna orden de catálogo en la fuente.
+    gaps: list[str] = field(default_factory=list)
+    # Lo que no se pudo ubicar, para seguir mejorando la lectura: motivo → texto → veces.
+    unplaced: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
 
 
 def process_of(ocid: str) -> str:
@@ -91,48 +119,117 @@ def process_of(ocid: str) -> str:
     return re.sub(r"^ocds-[^-]+-|-\d+$", "", ocid)
 
 
+def missing_months(orders: dict[str, int]) -> list[str]:
+    """Meses casi sin órdenes de catálogo entre meses con miles: faltan en la fuente, no en la realidad."""
+    if not any(orders.values()):
+        return []
+    first, last = min(m for m, n in orders.items() if n), max(orders)
+    months, year, month = [], int(first[:4]), int(first[5:7])
+    while f"{year}-{month:02d}" <= last:
+        months.append(f"{year}-{month:02d}")
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    missing = []
+    # El último mes suele venir a medias y no se juzga.
+    for i, name in enumerate(months[:-1]):
+        around = [orders.get(m, 0) for m in months[max(0, i - 6) : i + 7] if orders.get(m, 0)]
+        usual = median(around) if around else 0
+        if usual >= MIN_ORDERS and orders.get(name, 0) < usual / 20:
+            missing.append(name)
+    return missing
+
+
+def _kind(codes: list[str]) -> str:
+    """Qué dice el código del renglón: una medicina, un insumo, otra cosa o nada."""
+    if not codes:
+        return "unknown"
+    if any(re.match(r"352[1-7]", c) for c in codes):
+        return "medicine"
+    return "supply" if any(c.startswith("3529") for c in codes) else "other"
+
+
 def read(
     files: list[Path],
     medicines: MedicineMatcher,
     hospitals: HospitalMatcher,
     first_day: date = date(2015, 1, 1),
+    recent: date = date.max,
 ) -> Reading:
+    """`recent` es desde cuándo se guarda, para el diagnóstico, el texto de lo que no se pudo ubicar."""
     reading = Reading()
     names: dict[str, tuple[date, str, str]] = {}
+    seen: set[tuple[str, str]] = set()
+
+    def left_out(why: str, day: date | None, text: str | None = None) -> None:
+        reading.counts[why] += 1
+        if text and day and day >= recent:
+            reading.unplaced[why][" ".join(text.split())[:140]] += 1
+
     with duckdb.connect() as db:
         db.execute("set preserve_insertion_order = false")
-        rows = db.execute(_QUERY, {"files": [str(f) for f in files]})
+        paths = [str(f) for f in files]
+        reading.gaps = missing_months(dict(db.execute(_ORDERS, {"files": paths}).fetchall()))
+        rows = db.execute(_QUERY, {"files": paths})
         while batch := rows.fetchmany(50_000):
-            for ocid, ruc, buyer, region, bought_on, released_on, codes, description, units in batch:
+            for ocid, ruc, buyer, region, bought_on, released_on, raw, description, units, subject in batch:
                 reading.counts["items"] += 1
+                codes = [c.replace(".", "") for c in raw or [] if c]
+                kind = _kind(codes)
                 if not is_health_buyer(buyer):
-                    reading.counts["not_health"] += 1
+                    left_out("not_health", bought_on, buyer if kind == "medicine" else None)
                     continue
                 if bought_on is None or bought_on < first_day or (released_on and bought_on > released_on):
-                    reading.counts["bad_date"] += 1
+                    left_out("bad_date", bought_on)
                     continue
                 if not units or units <= 0:
-                    reading.counts["no_quantity"] += 1
+                    left_out("no_quantity", bought_on)
                     continue
+
+                # Con código de otra cosa, "Urea" es un abono. Solo vale si además da la concentración.
+                readable = kind in ("medicine", "unknown") or dose_of(description or "")
+                exact = medicines.match(codes, description) if readable else None
+                named = [m for m in medicines.find(description) if m.first or kind == "medicine"]
+                named = named if readable and not exact else []
+                whole_group = kind == "medicine" and (
+                    any(_WHOLE_GROUP.fullmatch(c) for c in codes)
+                    or _GROUP_NAME.match(plain(description or ""))
+                )
+                if not exact and not named and whole_group:
+                    named = medicines.find(subject)
+                found = [(exact, "kept")] if exact else []
+                found += [(m.medicine, "kept") for m in named if m.medicine]
+                found += [(m.generic, "which_strength") for m in named if m.generic and not m.medicine]
+                if not found and kind != "medicine":
+                    # Un insumo, útiles de oficina o un texto suelto: no es una compra de medicinas.
+                    left_out({"supply": "supplies"}.get(kind, "not_a_medicine"), bought_on)
+                    continue
+
                 province = slug(region or "").removesuffix("-de-los-tsachilas")
-                hospital = hospitals.match(buyer, province or None)
+                hospital = hospitals.match(buyer, province or None, ruc)
                 if hospital is None:
                     # Una entidad cambia de nombre con los años; su RUC no. Vale el nombre más nuevo.
                     hospital = ruc if ruc and ruc.isdigit() else slug(buyer)[:80].strip("-")
-                    seen = names.setdefault(hospital, (date.min, buyer, province))
-                    names[hospital] = max(seen, (released_on or date.min, buyer, province))
+                    kept = names.setdefault(hospital, (date.min, buyer, province))
+                    names[hospital] = max(kept, (released_on or date.min, buyer, province))
                 reading.last_seen[hospital] = max(bought_on, reading.last_seen.get(hospital, date.min))
-                medicine, bucket, count = medicines.match(codes, description), reading.purchases, "kept"
-                if medicine is None:
-                    medicine, bucket, count = (
-                        medicines.generic(description),
-                        reading.unclear,
-                        "which_strength",
-                    )
-                if medicine is None:
-                    reading.counts["not_in_the_list"] += 1
+                if not found:
+                    if whole_group:
+                        left_out("unnamed", bought_on, subject or description)
+                        reading.unnamed.setdefault(hospital, {})[process_of(ocid)] = bought_on
+                    else:
+                        left_out("not_in_the_list", bought_on, description)
                     continue
-                reading.counts[count] += 1
-                bucket.append(Purchase(hospital, medicine, bought_on, float(units), process_of(ocid)))
+                for medicine, count in found:
+                    # Un proceso con varios lotes iguales nombra la misma medicina una vez por lote.
+                    if len(found) > 1 or not exact:
+                        if (ocid, medicine) in seen:
+                            continue
+                        seen.add((ocid, medicine))
+                    reading.counts[count] += 1
+                    if count == "which_strength" and bought_on >= recent:
+                        reading.unplaced[count][f"{description} [{' '.join(codes)}]"[:140]] += 1
+                    # Si el proceso nombra varias, la cantidad no dice cuánto es de cada una.
+                    amount = float(units) if len(found) == 1 else 1.0
+                    bucket = reading.purchases if count == "kept" else reading.unclear
+                    bucket.append(Purchase(hospital, medicine, bought_on, amount, process_of(ocid)))
     reading.new_hospitals = {key: (name, province) for key, (_, name, province) in names.items()}
     return reading

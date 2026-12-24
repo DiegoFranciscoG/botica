@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from botica.names import HospitalMatcher, MedicineMatcher
-from botica.ocds import read
+from botica.ocds import missing_months, read
 
 
 @pytest.fixture
@@ -33,9 +33,9 @@ def test_what_is_left_out_is_counted(load, process):
         process(ocid="2", awarded="2027-01-01T00:00:00-05:00"),
         process(ocid="3", awarded="2001-01-01T00:00:00-05:00"),
         process(ocid="4", quantity=0),
-        process(ocid="5", cpc="352600000", description="Medicina sin nombre"),
+        process(ocid="5", cpc="3526074494", description="Medicina que no está en la lista"),
         process(ocid="6"),
-        process(ocid="7", cpc="352600000", description="Losartán"),
+        process(ocid="7", cpc="3526074494", description="Losartán"),
     )
     assert len(got.purchases) == 1
     assert dict(got.counts) == {
@@ -84,3 +84,75 @@ def test_catalogue_orders(load, process):
     assert purchase.medicine == "quetiapina-solido-oral-200-mg"
     assert purchase.bought_on == date(2026, 3, 10)
     assert purchase.process == "CE-20250002777762"
+
+
+GROUP = {"cpc": "352600011", "description": "MEDICAMENTOS PARA USOS TERAPEUTICOS O PROFILACTICOS"}
+
+
+def auction(process, subject, **changes):
+    changes = {"ocid": "ocds-5wno2w-SIE-HVCM-2026-008-9", "quantity": 1} | GROUP | changes
+    return process(**changes) | {"tender": {"description": subject}}
+
+
+def test_an_auction_names_the_medicine_only_in_its_subject(load, process):
+    """Desde 2024 el renglón dice "medicamentos para usos terapéuticos" y nada más."""
+    got = load(auction(process, "ADQUISICIÓN DE TICAGRELOR SÓLIDO ORAL DE 90mg"))
+    (purchase,) = got.purchases
+    assert purchase.medicine == "ticagrelor-solido-oral-90-mg" and purchase.counted is None
+    assert not got.unnamed
+
+
+def test_an_auction_with_two_medicines_does_not_share_the_quantity(load, process):
+    subject = "ADQUISICIÓN DE ENZALUTAMIDA SOLIDO ORAL 40MG Y OMEPRAZOL SOLIDO ORAL 20 MG"
+    got = load(auction(process, subject, quantity=5000))
+    assert {p.medicine for p in got.purchases} == {
+        "enzalutamida-solido-oral-40-mg",
+        "omeprazol-solido-oral-20-mg",
+    }
+    assert [p.counted for p in got.purchases] == [None, None]
+
+
+def test_an_auction_that_names_nothing_is_kept_apart(load, process):
+    subject = "ADQUISICION DE MEDICAMENTOS DEL GRUPO A TRACTO ALIMENTARIO Y METABOLISMO"
+    got = load(auction(process, subject))
+    assert not got.purchases
+    assert got.unnamed == {"vicente-corral-moscoso": {"SIE-HVCM-2026-008": date(2026, 3, 1)}}
+    assert got.last_seen == {"vicente-corral-moscoso": date(2026, 3, 1)}
+
+
+def test_supplies_and_office_goods_are_not_medicines(load, process):
+    """Antes contaban como "último contrato de medicinas" y un hospital parecía seguir comprando."""
+    chair = process(ocid="ocds-5wno2w-CE-2-9", cpc=None, description="SILLA DE ESPERA TRIPERSONAL")
+    chair["awards"][0]["items"][0]["additionalClassifications"] = [{"id": "38112.00.1"}]
+    fertilizer = process(ocid="ocds-5wno2w-CE-3-9", cpc=None, description="UREA")
+    fertilizer["awards"][0]["items"][0]["additionalClassifications"] = [{"id": "34611.00.1"}]
+    got = load(process(cpc="352901091", description="GUANTES DE EXAMEN"), chair, fertilizer)
+    assert not got.last_seen and not got.purchases and not got.unclear
+    assert got.counts["supplies"] == 1 and got.counts["not_a_medicine"] == 2
+
+
+def test_months_the_source_does_not_have():
+    orders = {f"2025-{m:02d}": 14_000 for m in range(1, 13)} | {"2026-01": 9_000, "2026-02": 700}
+    del orders["2025-04"], orders["2025-05"]
+    orders["2025-10"] = 3
+    # Febrero viene a medias y no se juzga.
+    assert missing_months(orders) == ["2025-04", "2025-05", "2025-10"]
+
+
+def test_few_orders_prove_nothing():
+    assert missing_months({"2025-01": 40, "2025-03": 35, "2025-06": 50}) == []
+    assert missing_months({}) == [] and missing_months({"2025-01": 0}) == []
+
+
+def test_what_was_not_placed_is_kept_to_learn_from(medicines, hospitals, write_lines, process):
+    path = write_lines(
+        process(ocid="1", cpc="3526074494", description="CALCIO CLORURO DIHIDRATO"),
+        process(ocid="2", buyer="GAD MUNICIPAL DE CUENCA"),
+        auction(process, "MEDICAMENTOS DEL GRUPO N"),
+    )
+    got = read([path], MedicineMatcher(medicines), HospitalMatcher(hospitals), recent=date(2026, 1, 1))
+    assert got.unplaced == {
+        "not_in_the_list": {"CALCIO CLORURO DIHIDRATO": 1},
+        "not_health": {"GAD MUNICIPAL DE CUENCA": 1},
+        "unnamed": {"MEDICAMENTOS DEL GRUPO N": 1},
+    }

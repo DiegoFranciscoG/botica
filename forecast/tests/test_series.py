@@ -68,5 +68,10 @@ def test_cuts_leave_room_for_history_and_answer():
     assert quarter_cuts(date(2025, 1, 1), date(2025, 6, 1)) == []
 
 
+def test_quarters_with_a_month_the_source_lacks_are_skipped():
+    whole = quarter_cuts(date(2020, 5, 1), date(2023, 1, 15))
+    assert quarter_cuts(date(2020, 5, 1), date(2023, 1, 15), ["2022-05"]) == whole[1:]
+
+
 def test_no_purchases():
     assert series().last_day is None

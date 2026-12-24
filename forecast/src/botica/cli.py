@@ -1,8 +1,10 @@
 """Órdenes de botica-forecast."""
 
 import argparse
+import json
 import sys
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -16,13 +18,20 @@ def _years(text: str) -> list[int]:
 
 def summary(index: dict) -> str:
     read, m = index["reading"], index["model"]
-    places = sum(h["tracked"] > 0 for h in index["hospitals"])
+    places = [h for h in index["hospitals"] if h["tracked"]]
     lines = [
         f"Revisado el {index['checked_on']}. Compras hasta el {index['purchases_to']}.",
-        f"{read['kept']} renglones de medicinas de {places} entidades, de {read['items']} revisados.",
+        f"{read['kept']} renglones de medicinas de {len(places)} entidades, de {read['items']} revisados.",
         f"Sin concentración: {read.get('which_strength', 0)}. "
+        f"Contratos que no dicen la medicina: {read.get('unnamed', 0)}. "
         f"Fuera de la lista: {read.get('not_in_the_list', 0)}. "
+        f"Insumos: {read.get('supplies', 0)}. "
         f"Fecha imposible: {read.get('bad_date', 0)}.",
+        "Meses sin órdenes de catálogo en la fuente: " + (", ".join(index["gaps"]) or "ninguno") + ".",
+        f"Entidades con lista de lo que no se ha vuelto a comprar: {sum(h['late'] > 0 for h in places)}. "
+        + "Costumbre: "
+        + ", ".join(f"{k} {n}" for k, n in sorted(Counter(h["habit"] for h in places).items()))
+        + ".",
         f"Prueba con {m['cases']} casos de {m['hospitals']} entidades ({m['test_from']} a {m['test_to']}).",
         f"De cada 100 casos, {m['base_rate'] * 100:.0f} seguían sin compra a los tres meses.",
         f"Error de Brier: cálculo {m['brier_model']}, regla simple {m['brier_rule']}.",
@@ -33,13 +42,24 @@ def summary(index: dict) -> str:
     return "\n".join(lines)
 
 
+def unplaced(folder: Path, top: int = 12) -> str:
+    """Lo más repetido entre lo que no se pudo ubicar desde el año pasado."""
+    path = folder / "unplaced.json"
+    if not path.exists():
+        return ""
+    lines = ["", "Lo que no se pudo ubicar, de más a menos repetido:"]
+    for why, texts in json.loads(path.read_text(encoding="utf-8")).items():
+        lines += [f"[{why}]"] + [f"{n:>7}  {text}" for text, n in texts[:top]]
+    return "\n".join(lines)
+
+
 def _update(a: argparse.Namespace) -> None:
     today = a.today or date.today()
     try:
         index = update.update(a.catalogs, a.target, a.folder, today, a.since)
     finally:
         update.clean(a.folder, a.since, today.year)
-    print(summary(index), flush=True)
+    print(summary(index), unplaced(a.target), sep="\n", flush=True)
 
 
 def _keep_updating(a: argparse.Namespace) -> None:

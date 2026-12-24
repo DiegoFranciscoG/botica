@@ -50,12 +50,14 @@ def process(medicines):
         quantity=1000,
         status="active",
         region="AZUAY",
+        ruc="0160000000001",
     ) -> dict:
+        buyer_id = f"EC-RUC-{ruc}-123"
         return {
             "ocid": ocid,
             "date": released,
-            "buyer": {"id": "EC-RUC-0160000000001-123", "name": buyer},
-            "parties": [{"id": "EC-RUC-0160000000001-123", "address": {"region": region}}],
+            "buyer": {"id": buyer_id, "name": buyer},
+            "parties": [{"id": buyer_id, "address": {"region": region}}],
             "awards": [
                 {
                     "id": "1",

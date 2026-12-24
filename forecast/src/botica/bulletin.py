@@ -19,6 +19,7 @@ from .names import (
     HospitalMatcher,
     Medicine,
     MedicineMatcher,
+    network_of,
     read_hospitals,
     read_medicines,
     read_other_names,
@@ -38,6 +39,10 @@ QUIET_DAYS = 180
 MANY = 10
 # Cuántas compras recientes lleva la portada, una por entidad.
 RECENT = 6
+# Quién compra para toda una red. Lo que compra la matriz no dice a qué hospital llegó.
+CENTRAL = {"MSP": "1760001120001"}
+# Renglones de cada motivo que se guardan para seguir mejorando la lectura.
+UNPLACED = 40
 
 
 def _rows(path: Path) -> list[dict]:
@@ -88,42 +93,90 @@ def _bare(last: Purchase, purchases: int, unclear: bool = False) -> dict:
         "late": False,
         "risk": None,
         "unclear": unclear,
+        "central": None,
     }
 
 
-def _entry(panel: Panel, i: int, risk: np.ndarray | None, last: Purchase) -> dict:
+def gap_end(gaps: list[str], last_day: date) -> date | None:
+    """Último día del último mes que le falta a la fuente, o nada si no le falta ninguno."""
+    if not gaps:
+        return None
+    year, month = map(int, max(gaps).split("-"))
+    return min(date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1), last_day)
+
+
+def _entry(
+    panel: Panel, i: int, risk: np.ndarray | None, last: Purchase, last_day: date, blind: date | None
+) -> dict:
+    """`blind` es hasta cuándo pudo haber una compra que la fuente no trae: el plazo corre desde ahí."""
     purchases = int(panel.column("purchases")[i])
     ratio = float(panel.column("ratio")[i])
     entry = _bare(last, purchases)
     if purchases >= MIN_PURCHASES:
         every = round(float(panel.column("every")[i]))
         started = panel.last_on[i].astype(object)
-        entry |= {
-            "every_days": every,
-            "due_on": (started + timedelta(days=every)).isoformat(),
-            "late": ratio >= 1,
-        }
-        if risk is not None and ratio >= DUE_RATIO:
+        due = max(started, blind or started) + timedelta(days=every)
+        entry |= {"every_days": every, "due_on": due.isoformat(), "late": due <= last_day}
+        if risk is not None and ratio >= DUE_RATIO and (blind is None or started > blind):
             entry["risk"] = int(round(float(risk[i]) * 20) * 5)
     return entry
 
 
-def _habit(entries: list[dict], last_seen: date, last_day: date) -> dict:
-    """Si lo que compraba antes todavía sirve para decir qué le toca comprar ahora."""
+def _habit(entries: list[dict], last_seen: date, last_day: date, blind: date | None, supplied: bool) -> dict:
+    """Si lo que compraba antes todavía sirve para decir qué le toca comprar ahora.
+
+    `supplied` dice que otra entidad compra para su red y que sus compras ya se cruzaron: entonces no
+    tener contratos propios no impide saber qué no ha comprado nadie.
+    """
     usual = sum(e["every_days"] is not None for e in entries)
     late = sum(e["late"] for e in entries)
-    if (last_day - last_seen).days > QUIET_DAYS:
-        habit = "quiet"
-    elif usual >= MANY and late > usual / 2:
+    quiet = (last_day - max(last_seen, blind or last_seen)).days > QUIET_DAYS
+    if usual >= MANY and late > usual / 2:
         habit = "changed"
+    elif quiet:
+        habit = "central" if supplied else "quiet"
     else:
         habit = "holds"
-    return {"last_on": last_seen.isoformat(), "habit": habit, "usual": usual, "overdue": late}
+    return {
+        "last_on": last_seen.isoformat(),
+        "habit": habit,
+        "usual": usual,
+        "overdue": late,
+        "covered": sum(e["central"] is not None for e in entries),
+    }
+
+
+def _supply(entries: list[dict], bought: dict[str, Purchase], generic_of: dict[str, str]) -> None:
+    """Anota qué compró la matriz después de la última compra del hospital. Eso ya no está atrasado."""
+    for entry in entries:
+        key = entry["id"]
+        options = [bought.get(key)] if entry["unclear"] else [bought.get(key), bought.get(generic_of[key])]
+        newer = [p for p in options if p and p.bought_on.isoformat() > entry["last_on"]]
+        if newer:
+            p = newer[0]
+            entry["central"] = {
+                "on": p.bought_on.isoformat(),
+                "units": p.counted,
+                "process": p.process,
+                "medicine": p.medicine,
+            }
+            _forget(entry)
 
 
 def _forget(entry: dict) -> None:
     """Quita lo deducido y deja lo que consta."""
     entry |= {"due_on": None, "late": False, "risk": None}
+
+
+_NO_HABIT = {
+    "last_on": None,
+    "habit": "holds",
+    "usual": 0,
+    "overdue": 0,
+    "covered": 0,
+    "unnamed": 0,
+    "unnamed_on": None,
+}
 
 
 def _place(h: Hospital, entries: list[dict], habit: dict | None) -> dict:
@@ -137,7 +190,7 @@ def _place(h: Hospital, entries: list[dict], habit: dict | None) -> dict:
         "readings": [{"month": m, "percent": p} for m, p in h.readings],
         "late": sum(e["late"] for e in entries),
         "tracked": len(entries),
-        **(habit or {"last_on": None, "habit": "holds", "usual": 0, "overdue": 0}),
+        **(habit or _NO_HABIT),
     }
 
 
@@ -157,6 +210,10 @@ def _index(
         "generated_on": today.isoformat(),
         "checked_on": today.isoformat(),
         "purchases_to": None,
+        # Meses sin órdenes de catálogo en la fuente.
+        "gaps": [],
+        # Quién compra para toda la red del Ministerio.
+        "central": None,
         "horizon_days": HORIZON,
         "provinces": [
             {
@@ -227,12 +284,17 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
     medicines = read_medicines(catalogs / "medicines.csv")
     hospitals = read_hospitals(catalogs / "hospitals.csv")
     others = read_other_names(catalogs / "other_names.csv")
-    reading: Reading = read(files, MedicineMatcher(medicines, others), HospitalMatcher(hospitals))
+    reading: Reading = read(
+        files,
+        MedicineMatcher(medicines, others),
+        HospitalMatcher(hospitals),
+        recent=date(today.year - 1, 1, 1),
+    )
     if not reading.purchases:
         raise SystemExit("No se encontró ninguna compra de medicinas en los archivos.")
     series = Series(reading.purchases)
 
-    cuts = quarter_cuts(series.first_day, series.last_day)
+    cuts = quarter_cuts(series.first_day, series.last_day, reading.gaps)
     history = stack([series.at(c) for c in cuts]) if cuts else None
     report = (
         model.backtest(history)
@@ -240,6 +302,7 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
         else model.Report(reasons=["No hay historia suficiente."])
     )
     now = series.at(series.last_day)
+    blind = gap_end(reading.gaps, series.last_day)
     risk = None
     if report.published:
         risk = model.Forecaster().fit(history.take(history.due)).predict(now)
@@ -253,7 +316,7 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
     by_medicine: dict[str, list] = defaultdict(list)
     for i in range(len(now)):
         pair = (now.hospitals[i], now.medicines[i])
-        entry = _entry(now, i, risk, last[pair])
+        entry = _entry(now, i, risk, last[pair], series.last_day, blind)
         # Compró después la misma medicina sin decir cuál: ya no se puede decir que le toca.
         newer = unclear.get((pair[0], generic_of[pair[1]]))
         if newer and newer.bought_on > last[pair].bought_on:
@@ -267,29 +330,54 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
             entry = _bare(p, times[hospital, generic], unclear=True)
             by_hospital[hospital].append({"id": generic, **entry})
 
-    habits = {h: _habit(e, reading.last_seen[h], series.last_day) for h, e in by_hospital.items()}
+    networks = {h.id: h.network for h in hospitals}
+    networks |= {key: network_of(name, key) for key, (name, _) in reading.new_hospitals.items()}
+    buyers = {network: key for network, key in CENTRAL.items() if key in by_hospital}
+    central = {
+        network: {p.medicine: p for (h, _), p in [*unclear.items(), *last.items()] if h == key}
+        for network, key in buyers.items()
+    }
+    year_ago = series.last_day - timedelta(days=365)
+    habits = {}
+    for hospital, seen_on in reading.last_seen.items():
+        entries = by_hospital[hospital]
+        bought = central.get(networks.get(hospital, "")) if hospital not in buyers.values() else None
+        if bought:
+            _supply(entries, bought, generic_of)
+        unnamed = [day for day in reading.unnamed.get(hospital, {}).values() if day > year_ago]
+        habits[hospital] = _habit(entries, seen_on, series.last_day, blind, bool(bought)) | {
+            "unnamed": len(unnamed),
+            "unnamed_on": max(unnamed).isoformat() if unnamed else None,
+        }
     for hospital, entries in by_hospital.items():
         for entry in entries:
-            if habits[hospital]["habit"] != "holds":
+            if habits[hospital]["habit"] in ("quiet", "changed"):
                 _forget(entry)
             for medicine in presentations[entry["id"]] if entry["unclear"] else [entry["id"]]:
                 by_medicine[medicine].append({**entry, "id": hospital})
 
     known = {h.id for h in hospitals}
     found = [
-        Hospital(key, title(name) if name.isupper() else name, "", province, "", (), "", ())
+        Hospital(key, title(name) if name.isupper() else name, "", province, networks[key], (), "", ())
         for key, (name, province) in sorted(reading.new_hospitals.items())
-        if key in by_hospital and key not in known
+        if by_hospital[key] and key not in known
     ]
     index = _index(catalogs, hospitals + found, medicines, by_hospital, by_medicine, today, habits)
     index |= {
         "kind": "real",
         "purchases_to": series.last_day.isoformat(),
+        "gaps": reading.gaps,
+        "central": {"network": "MSP", "hospital": buyers["MSP"]} if "MSP" in buyers else None,
         "recent": _recent(last),
         "model": report.as_dict(),
         "reading": dict(sorted(reading.counts.items())),
     }
-    return _write(target, index, by_hospital, by_medicine)
+    index = _write(target, index, by_hospital, by_medicine)
+    _dump(
+        target / "unplaced.json",
+        {why: c.most_common(UNPLACED) for why, c in sorted(reading.unplaced.items())},
+    )
+    return index
 
 
-__all__ = ["FEATURES", "base", "build", "save_index"]
+__all__ = ["FEATURES", "base", "build", "gap_end", "save_index"]

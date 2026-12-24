@@ -5,6 +5,7 @@ from botica.names import (
     Medicine,
     MedicineMatcher,
     is_health_buyer,
+    network_of,
     parse_official,
     plain,
     title,
@@ -101,6 +102,9 @@ def test_words():
     assert title("HOSPITAL GENERAL LOS CEIBOS") == "Hospital General Los Ceibos"
     assert title("DISTRITO DE SALUD DE LA TRONCAL") == "Distrito de Salud de La Troncal"
     assert title("HOSPITAL DE LA COSTA") == "Hospital de la Costa"
+    assert title("CENTRO DE SALUD A AMAGUAÑA") == "Centro de Salud A Amaguaña"
+    assert title("HOSPITAL BASICO DE EL CARMEN") == "Hospital Básico de El Carmen"
+    assert title("DISTRITO DE LOS ESTEROS") == "Distrito de Los Esteros"
 
 
 def test_names_from_real_orders(medicines, other_names):
@@ -135,3 +139,85 @@ def test_names_from_real_orders(medicines, other_names):
 )
 def test_buyers_from_real_orders(hospitals, buyer, province, hospital):
     assert HospitalMatcher(hospitals).match(buyer, province) == hospital
+
+
+NPH = "insulina-humana-nph-accion-intermedia-liquido-parenteral-100-ui-ml"
+FAST = "insulina-humana-accion-rapida-liquido-parenteral-100-ui-ml"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "ADQUISICIÓN DEL MEDICAMENTO ALTEPLASA SÓLIDO PARENTERAL 50 MG PARA EL HOSPITAL GENERAL AMBATO",
+            ["alteplasa-solido-parenteral-50-mg"],
+        ),
+        (
+            "ADQUISICION DEL MEDICAMENTO CLORURO DE SODIO LÍQUIDO PARENTERAL 0.9por ciento X 500 ML",
+            ["cloruro-de-sodio-liquido-parenteral-0-9-por-ciento"],
+        ),
+        (
+            "ADQUISICIÓN DE MEDICAMENTO NO CATALOGADO: MEROPENEM 1G SOLIDO PARENTERAL",
+            ["meropenem-solido-parenteral-1-000-mg"],
+        ),
+        (
+            "“ADQUISICIÓN DE INSULINA DE ACCIÓN INTERMEDIA E INSULINA DE ACCIÓN RÁPIDA PARA EL HOSPITAL”",
+            [NPH, FAST],
+        ),
+        (
+            "ADQUISICION DE INSULINA GLARGINA LIQUIDO PARENTERAL 100 UI x 10 ML PARA EL HOSPITAL DEL DIA",
+            ["insulina-glargina-liquido-parenteral-100-ui-ml"],
+        ),
+        ("GRUPO H PREPARADOS HORMONALES SISTÉMICOS, EXCLUYE HORMONAS SEXUALES E INSULINA NPH PARA EL", []),
+        ("ADQUISICIÓN DE MEDICAMENTOS DEL GRUPO A (INSULINAS) (METABOLISMO Y TRACTO ALIMENTARIO)", []),
+        ("ACCESORIOS PARA BOMBAS DE INSULINA DEL HOSPITAL GENERAL PORTOVIEJO", []),
+    ],
+)
+def test_what_an_auction_says_it_buys(medicines, other_names, text, expected):
+    """Descripciones reales de subastas, que traen la medicina en medio de una frase."""
+    found = MedicineMatcher(medicines, other_names).find(text)
+    assert [m.medicine for m in found] == expected
+
+
+def test_a_combination_is_another_medicine():
+    losartan = Medicine("a", "Losartán", "Sólido oral", "50 mg", ("1",))
+    matcher = MedicineMatcher([losartan])
+    assert matcher.match(None, "LOSARTAN + HIDROCLOROTIAZIDA 50 MG") is None
+    assert matcher.find("HIDROCLOROTIAZIDA + LOSARTAN 50 MG") == []
+
+
+def test_a_strength_outside_the_list_is_not_a_guess():
+    losartan = Medicine("a", "Losartán", "Sólido oral", "50 mg", ("1",))
+    (mention,) = MedicineMatcher([losartan]).find("COMPRA DE LOSARTAN 100 MG")
+    assert mention.medicine is None and mention.generic is None and mention.first
+
+
+def test_a_short_name_covers_every_medicine_that_starts_like_it(medicines):
+    """La lista tiene dos insulinas humanas: "insulina humana" a secas no dice cuál."""
+    matcher = MedicineMatcher(medicines)
+    (mention,) = matcher.find("INSULINA HUMANA 100 UI/ML")
+    assert mention.medicine is None
+    assert matcher.match(None, "ADRENALINA 1 MG/ML") == matcher.match(None, "EPINEFRINA 1 MG/ML") is not None
+
+
+def test_thousands_and_grams(medicines):
+    matcher = MedicineMatcher(medicines)
+    for text in ("MEROPENEM 1 000 MG", "MEROPENEM 1.000 MG", "MEROPENEM 1G", "MEROPENEM 1000MG"):
+        assert matcher.match(None, text) == "meropenem-solido-parenteral-1-000-mg", text
+
+
+def test_two_hospitals_with_the_same_name(hospitals):
+    """En Latacunga hay dos "Hospital General": el del Ministerio y el del IESS."""
+    matcher = HospitalMatcher(hospitals)
+    assert matcher.match("HOSPITAL GENERAL LATACUNGA", "cotopaxi", "0560005770001") == "general-latacunga"
+    assert matcher.match("HOSPITAL GENERAL LATACUNGA", "cotopaxi", "0560012550001") is None
+    assert matcher.match("HOSPITAL DOCENTE DE AMBATO", "tungurahua") == "docente-ambato"
+    assert matcher.match("HOSPITAL GENERAL - AMBATO", "tungurahua") is None
+
+
+def test_the_network_only_when_the_name_says_it():
+    assert network_of("DIRECCION DISTRITAL 11D06- CALVAS-SALUD") == "MSP"
+    assert network_of("MINISTERIO DE SALUD PUBLICA MATRIZ") == "MSP"
+    assert network_of("CENTRO DE SALUD B QUININDE") == ""
+    assert network_of("HOSPITAL GENERAL MACHALA") == ""
+    assert network_of("HOSPITAL GENERAL LATACUNGA", "0560012550001") == "IESS"

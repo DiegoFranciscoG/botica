@@ -95,6 +95,7 @@ def test_two_purchases_do_not_make_a_habit(tmp_path, catalogs, process, write_li
         "late": False,
         "risk": None,
         "unclear": False,
+        "central": None,
     }
 
 
@@ -155,11 +156,85 @@ def test_when_nearly_everything_is_late_the_habit_changed(
         days = [f"{d[:-2]}{i + 1:02d}" for d in HABIT]
         changes = {"description": m.name, "cpc": m.cpcs[0]}
         lines += [process(ocid=f"ocds-5wno2w-CE-{i}-{d}-9", awarded=d, released=d, **changes) for d in days]
-    lines += orders(process, ["2026-06-10"], description="Guantes de examen", cpc="352901")
+    lines += orders(process, ["2026-06-10"], description="Calcio cloruro dihidrato", cpc="3526074494")
     lines += orders(process, ["2026-06-11"], buyer="HOSPITAL DE MUESTRA CAPULI")
     index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
     place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
     assert (place["habit"], place["usual"], place["overdue"], place["late"]) == ("changed", 12, 12, 0)
+
+
+MISSING = ["2025-10", "2026-01"]
+
+
+@pytest.fixture
+def missing_months(monkeypatch):
+    monkeypatch.setattr("botica.ocds.missing_months", lambda orders: MISSING)
+
+
+def test_a_month_the_source_lacks_is_not_a_delay(tmp_path, catalogs, process, write_lines, missing_months):
+    """Pudo comprar en enero, que la fuente no trae: el plazo corre desde febrero y vence en mayo."""
+    other = {"description": "Enalapril, Sólido oral, 10 mg", "cpc": None}
+    days = ("2025-01-10", "2025-04-10", "2025-07-10")
+    for last, late in (("2026-03-20", False), ("2026-10-20", True)):
+        lines = orders(process, days) + orders(process, [last], **other)
+        index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+        assert index["gaps"] == MISSING
+        entries = entries_of(tmp_path / "b", "hospitals", "vicente-corral-moscoso")
+        entry = next(e for e in entries if e["id"] == LOSARTAN)
+        assert entry["late"] is late
+        assert entry["due_on"] > "2026-03-31" and entry["last_on"] == "2025-07-10"
+
+
+def test_the_last_missing_day():
+    assert bulletin.gap_end([], TODAY) is None
+    assert bulletin.gap_end(["2025-12", "2025-04"], TODAY) == date(2025, 12, 31)
+    assert bulletin.gap_end(["2026-02"], TODAY) == date(2026, 2, 28)
+
+
+MINISTRY = {"buyer": "MINISTERIO DE SALUD PUBLICA MATRIZ", "region": "PICHINCHA", "ruc": "1760001120001"}
+
+
+def test_what_the_ministry_bought_is_not_missing(tmp_path, catalogs, process, write_lines):
+    """Al hospital le tocaba comprar dos medicinas y el Ministerio compró una."""
+    other = {"description": "Enalapril, Sólido oral, 10 mg", "cpc": None}
+    lines = orders(process, HABIT) + [
+        process(ocid=f"ocds-5wno2w-CE-E{d}-9", awarded=d, released=d, **other) for d in HABIT
+    ]
+    lines += [process(ocid="ocds-5wno2w-CE-M-9", awarded="2026-06-10", released="2026-06-10", **MINISTRY)]
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    assert index["central"] == {"network": "MSP", "hospital": MINISTRY["ruc"]}
+    place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
+    # Hace ocho meses que no firma contratos propios, pero ya se sabe quién compra por él.
+    assert (place["habit"], place["late"], place["covered"]) == ("central", 1, 1)
+    entries = {e["id"]: e for e in entries_of(tmp_path / "b", "hospitals", place["id"])}
+    assert entries[LOSARTAN]["central"] == {
+        "on": "2026-06-10",
+        "units": 1000,
+        "process": "CE-M",
+        "medicine": LOSARTAN,
+    }
+    assert not entries[LOSARTAN]["late"] and entries["enalapril-solido-oral-10-mg"]["late"]
+
+
+def test_the_ministry_does_not_buy_for_other_networks(tmp_path, catalogs, process, write_lines):
+    iess = {"buyer": "HOSPITAL DE ESPECIALIDADES JOSE CARRASCO ARTEAGA"}
+    lines = orders(process, HABIT, **iess)
+    lines += [process(ocid="ocds-5wno2w-CE-M-9", awarded="2026-06-10", released="2026-06-10", **MINISTRY)]
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    place = next(h for h in index["hospitals"] if h["id"] == "jose-carrasco-arteaga")
+    assert (place["habit"], place["covered"]) == ("quiet", 0)
+
+
+def test_contracts_that_do_not_say_what_they_bought_are_counted(tmp_path, catalogs, process, write_lines):
+    group = {"cpc": "352600011", "description": "MEDICAMENTOS PARA USOS TERAPEUTICOS O PROFILACTICOS"}
+    lines = orders(process, HABIT) + orders(process, ["2025-05-02", "2026-05-02", "2026-06-10"], **group)
+    lines += orders(process, ["2026-06-11"], buyer="HOSPITAL DE MUESTRA CAPULI")
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
+    assert (place["unnamed"], place["unnamed_on"], place["last_on"]) == (2, "2026-06-10", "2026-06-10")
+    assert index["reading"]["unnamed"] == 3
+    unplaced = json.loads((tmp_path / "b" / "unplaced.json").read_text(encoding="utf-8"))
+    assert unplaced == {"unnamed": [[group["description"], 3]]}
 
 
 def test_a_purchase_without_the_strength_counts(tmp_path, catalogs, process, write_lines):

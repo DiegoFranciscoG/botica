@@ -4,6 +4,7 @@ En una fecha de corte solo se mira lo que ya había pasado. Todas las columnas s
 fecha menor o igual al corte; la respuesta sale de los `HORIZON` días siguientes.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -192,14 +193,21 @@ class Series:
         return {(h, m): days for h, m, days in rows.fetchall()}
 
 
-def quarter_cuts(first: date, last: date) -> list[date]:
-    """Fin de cada trimestre con al menos dos años de historia y el horizonte ya cumplido."""
+def quarter_cuts(first: date, last: date, gaps: Iterable[str] = ()) -> list[date]:
+    """Fin de cada trimestre con al menos dos años de historia y el horizonte ya cumplido.
+
+    Se saltan los trimestres con algún mes que la fuente no trae: ahí "no volvió a comprar" no es un
+    hecho, y un cálculo entrenado con eso aprendería los huecos del archivo.
+    """
+    gaps = set(gaps)
     cuts, year, month = [], first.year + 2, 3
     while True:
         cut = date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
         if cut + timedelta(days=HORIZON) > last:
             return cuts
-        cuts.append(cut)
+        after = {(cut + timedelta(days=d)).isoformat()[:7] for d in range(1, HORIZON + 1)}
+        if not after & gaps:
+            cuts.append(cut)
         month += 3
         if month > 12:
             year, month = year + 1, 3
