@@ -1,0 +1,611 @@
+//// Lo que la página sabe en cada momento y cómo cambia.
+
+import botica_core/bulletin.{type Entry, type Index}
+import botica_core/day.{type Day}
+import botica_core/letter.{type Letter, Letter}
+import botica_core/report.{type Outcome, type Report, type Tally, Report}
+import botica_core/search
+import botica_web/browser
+import botica_web/picker.{type Choice, type Picker, Choice}
+import botica_web/route.{type Route}
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode
+import gleam/http/response.{type Response}
+import gleam/json
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/order
+import gleam/result
+import lustre/effect.{type Effect}
+import rsvp
+
+pub type Load(a) {
+  Loading
+  Loaded(a)
+  Failed
+}
+
+pub type Model {
+  Model(
+    today: Day,
+    route: Route,
+    index: Load(Index),
+    /// Compras por archivo del boletín: "hospitals/…" o "medicines/…".
+    entries: Dict(String, Load(List(Entry))),
+    vital: Bool,
+    search: Picker,
+    /// Vacío si esta copia no tiene servidor.
+    api: String,
+    reports: Dict(#(String, String), Tally),
+    /// Avisos guardados solo en este navegador, cuando no hay servidor.
+    kept: List(Report),
+    tell: Tell,
+    ask: Ask,
+  )
+}
+
+pub type Choosing {
+  Choosing(picker: Picker, id: String)
+}
+
+pub type Tell {
+  Tell(
+    hospital: Choosing,
+    medicine: Choosing,
+    outcome: Option(Outcome),
+    visited_on: Day,
+    status: Status,
+  )
+}
+
+pub type Status {
+  Writing
+  Sending
+  Sent(Tally)
+  KeptHere
+  Refused(String)
+}
+
+pub type Ask {
+  Ask(
+    hospital: Choosing,
+    medicine: Choosing,
+    name: String,
+    document: String,
+    contact: String,
+    copied: Option(Bool),
+  )
+}
+
+pub type Field {
+  Name
+  Document
+  Contact
+}
+
+pub type Message {
+  HashChanged(String)
+  SkipPressed
+  IndexArrived(Result(Index, rsvp.Error(String)))
+  EntriesArrived(String, Result(List(Entry), rsvp.Error(String)))
+  ReportsArrived(Result(List(Tally), rsvp.Error(String)))
+  ReportHeard(String)
+  MeasureChosen(vital: Bool)
+  Searched(picker.Message)
+  TellHospital(picker.Message)
+  TellMedicine(picker.Message)
+  OutcomeChosen(Outcome)
+  DateChosen(String)
+  TellSubmitted
+  TellAnswered(Report, Result(Response(String), rsvp.Error(String)))
+  TellAgain
+  AskHospital(picker.Message)
+  AskMedicine(picker.Message)
+  LetterTyped(Field, String)
+  PrintPressed
+  CopyPressed
+  Copied(Bool)
+}
+
+const kept_key = "botica.avisos"
+
+const nobody = Choosing(picker: picker.Picker("", False, 0), id: "")
+
+pub fn init(_: Nil) -> #(Model, Effect(Message)) {
+  let api = browser.api_base()
+  let kept =
+    json.parse(
+      browser.read_local(kept_key),
+      decode.list(report.report_decoder()),
+    )
+    |> result.unwrap([])
+  let model = start(browser.today(), browser.hash(), api, kept)
+  #(
+    model,
+    effect.batch([
+      browser.on_hash_change(HashChanged),
+      rsvp.get(
+        "./bulletin/index.json",
+        rsvp.expect_json(bulletin.index_decoder(), IndexArrived),
+      ),
+      case api {
+        "" -> effect.none()
+        _ ->
+          effect.batch([
+            rsvp.get(
+              api <> "/api/v1/reports",
+              rsvp.expect_json(
+                decode.at(["reports"], decode.list(report.tally_decoder())),
+                ReportsArrived,
+              ),
+            ),
+            browser.listen(api <> "/api/v1/reports/stream", ReportHeard),
+          ])
+      },
+    ]),
+  )
+}
+
+pub fn start(
+  today: Day,
+  hash: String,
+  api: String,
+  kept: List(Report),
+) -> Model {
+  Model(
+    today:,
+    route: route.parse(hash),
+    index: Loading,
+    entries: dict.new(),
+    vital: False,
+    search: picker.new(""),
+    api:,
+    reports: dict.new(),
+    kept:,
+    tell: Tell(nobody, nobody, None, today, Writing),
+    ask: Ask(nobody, nobody, "", "", "", None),
+  )
+}
+
+pub fn update(model: Model, message: Message) -> #(Model, Effect(Message)) {
+  case message {
+    HashChanged(hash) -> {
+      let model = Model(..model, route: route.parse(hash)) |> prefill
+      let #(model, load) = load_entries(model)
+      #(
+        model,
+        effect.batch([
+          load,
+          browser.set_title(title(model)),
+          browser.go_to_heading(),
+        ]),
+      )
+    }
+    SkipPressed -> #(model, browser.go_to_heading())
+    IndexArrived(Ok(index)) -> {
+      let model = Model(..model, index: Loaded(index)) |> prefill
+      let #(model, load) = load_entries(model)
+      #(model, effect.batch([load, browser.set_title(title(model))]))
+    }
+    IndexArrived(Error(_)) -> #(Model(..model, index: Failed), effect.none())
+    EntriesArrived(file, answer) -> {
+      let load = case answer {
+        Ok(entries) -> Loaded(entries)
+        Error(_) -> Failed
+      }
+      let entries = dict.insert(model.entries, file, load)
+      #(Model(..model, entries:), effect.none())
+    }
+    ReportsArrived(Ok(tallies)) -> #(
+      list.fold(tallies, model, remember),
+      effect.none(),
+    )
+    ReportsArrived(Error(_)) -> #(model, effect.none())
+    ReportHeard(text) ->
+      case json.parse(text, report.tally_decoder()) {
+        Ok(tally) -> #(remember(model, tally), effect.none())
+        Error(_) -> #(model, effect.none())
+      }
+    MeasureChosen(vital:) -> #(Model(..model, vital:), effect.none())
+    Searched(message) ->
+      case
+        picker.update(model.search, message, choices(model, search_choices))
+      {
+        #(_, Some(choice)) -> #(
+          Model(..model, search: picker.new("")),
+          browser.go(choice.id),
+        )
+        #(search, None) -> #(Model(..model, search:), effect.none())
+      }
+    TellHospital(message) ->
+      telling(model, fn(tell) {
+        Tell(
+          ..tell,
+          hospital: choose(
+            tell.hospital,
+            message,
+            choices(model, hospital_choices),
+          ),
+        )
+      })
+    TellMedicine(message) ->
+      telling(model, fn(tell) {
+        Tell(
+          ..tell,
+          medicine: choose(
+            tell.medicine,
+            message,
+            choices(model, medicine_choices),
+          ),
+        )
+      })
+    OutcomeChosen(outcome) ->
+      telling(model, fn(tell) { Tell(..tell, outcome: Some(outcome)) })
+    DateChosen(text) ->
+      telling(model, fn(tell) {
+        case day.parse(text) {
+          Ok(visited_on) -> Tell(..tell, visited_on:)
+          Error(_) -> tell
+        }
+      })
+    TellSubmitted -> submit(model)
+    TellAnswered(report, answer) -> answered(model, report, answer)
+    TellAgain ->
+      telling(model, fn(tell) {
+        Tell(..tell, medicine: nobody, outcome: None, status: Writing)
+      })
+    AskHospital(message) ->
+      asking(model, fn(ask) {
+        Ask(
+          ..ask,
+          hospital: choose(
+            ask.hospital,
+            message,
+            choices(model, hospital_choices),
+          ),
+        )
+      })
+    AskMedicine(message) ->
+      asking(model, fn(ask) {
+        Ask(
+          ..ask,
+          medicine: choose(
+            ask.medicine,
+            message,
+            choices(model, medicine_choices),
+          ),
+        )
+      })
+    LetterTyped(field, text) ->
+      asking(model, fn(ask) {
+        case field {
+          Name -> Ask(..ask, name: text)
+          Document -> Ask(..ask, document: text)
+          Contact -> Ask(..ask, contact: text)
+        }
+      })
+    PrintPressed -> #(model, browser.print())
+    CopyPressed -> #(
+      model,
+      browser.copy(letter.to_text(to_letter(model)), Copied),
+    )
+    Copied(copied) -> #(
+      Model(..model, ask: Ask(..model.ask, copied: Some(copied))),
+      effect.none(),
+    )
+  }
+}
+
+fn telling(model: Model, change: fn(Tell) -> Tell) -> #(Model, Effect(a)) {
+  let tell = change(model.tell)
+  let status = case tell.status {
+    Refused(_) -> Writing
+    other -> other
+  }
+  #(Model(..model, tell: Tell(..tell, status:)), effect.none())
+}
+
+fn asking(model: Model, change: fn(Ask) -> Ask) -> #(Model, Effect(a)) {
+  #(Model(..model, ask: Ask(..change(model.ask), copied: None)), effect.none())
+}
+
+fn choose(
+  choosing: Choosing,
+  message: picker.Message,
+  choices: fn(String) -> List(Choice),
+) -> Choosing {
+  let #(picker, chosen) = picker.update(choosing.picker, message, choices)
+  let id = case chosen, message {
+    Some(choice), _ -> choice.id
+    None, picker.Typed(_) -> ""
+    None, _ -> choosing.id
+  }
+  Choosing(picker:, id:)
+}
+
+fn choices(
+  model: Model,
+  find: fn(Index, String) -> List(Choice),
+) -> fn(String) -> List(Choice) {
+  case model.index {
+    Loaded(index) -> find(index, _)
+    _ -> fn(_) { [] }
+  }
+}
+
+// ---------------------------------------------------------------- avisos
+
+fn submit(model: Model) -> #(Model, Effect(Message)) {
+  let tell = model.tell
+  let refuse = fn(reason) {
+    #(
+      Model(..model, tell: Tell(..tell, status: Refused(reason))),
+      effect.none(),
+    )
+  }
+  case tell.hospital.id, tell.medicine.id, tell.outcome {
+    "", _, _ -> refuse("Falta elegir el hospital de la lista.")
+    _, "", _ -> refuse("Falta elegir la medicina de la lista.")
+    _, _, None -> refuse("Falta decir qué pasó en la farmacia.")
+    hospital, medicine, Some(outcome) ->
+      case report.check_visit(tell.visited_on, model.today) {
+        Error(rejection) -> refuse(report.explain(rejection))
+        Ok(visited_on) -> {
+          let report = Report(hospital:, medicine:, outcome:, visited_on:)
+          case model.api {
+            "" -> keep(model, report)
+            api -> #(
+              Model(..model, tell: Tell(..tell, status: Sending)),
+              rsvp.post(
+                api <> "/api/v1/reports",
+                report.report_to_json(report),
+                rsvp.expect_any_response(TellAnswered(report, _)),
+              ),
+            )
+          }
+        }
+      }
+  }
+}
+
+/// Sin servidor, el aviso no sale del navegador.
+fn keep(model: Model, report: Report) -> #(Model, Effect(Message)) {
+  let others =
+    list.filter(model.kept, fn(old) {
+      old.hospital != report.hospital || old.medicine != report.medicine
+    })
+  let kept = [report, ..others]
+  #(
+    Model(..model, kept:, tell: Tell(..model.tell, status: KeptHere)),
+    browser.write_local(
+      kept_key,
+      json.to_string(json.array(kept, report.report_to_json)),
+    ),
+  )
+}
+
+fn answered(
+  model: Model,
+  _report: Report,
+  answer: Result(Response(String), rsvp.Error(String)),
+) -> #(Model, Effect(Message)) {
+  let status = case answer {
+    Ok(response) if response.status == 201 ->
+      case json.parse(response.body, report.tally_decoder()) {
+        Ok(tally) -> Sent(tally)
+        Error(_) -> Refused("El servidor respondió algo que no entendimos.")
+      }
+    Ok(response) ->
+      json.parse(response.body, decode.at(["detail"], decode.string))
+      |> result.unwrap("El servidor no aceptó el aviso. Intenta en un rato.")
+      |> Refused
+    Error(_) ->
+      Refused(
+        "No llegamos al servidor. Tu aviso sigue escrito aquí: intenta cuando tengas señal.",
+      )
+  }
+  let model = Model(..model, tell: Tell(..model.tell, status:))
+  case status {
+    Sent(tally) -> #(remember(model, tally), effect.none())
+    _ -> #(model, effect.none())
+  }
+}
+
+fn remember(model: Model, tally: Tally) -> Model {
+  let reports =
+    dict.insert(model.reports, #(tally.hospital, tally.medicine), tally)
+  Model(..model, reports:)
+}
+
+// ---------------------------------------------------------------- compras
+
+/// Trae las compras de la página abierta. El boletín dice cuántas hay: si son cero, no se pide nada.
+fn load_entries(model: Model) -> #(Model, Effect(Message)) {
+  let wanted = case model.index, model.route {
+    Loaded(index), route.Hospital(id) ->
+      bulletin.find_hospital(index, id)
+      |> result.map(fn(h) { #("hospitals/" <> id, h.tracked) })
+    Loaded(index), route.Medicine(id) ->
+      bulletin.find_medicine(index, id)
+      |> result.map(fn(m) { #("medicines/" <> id, m.tracked) })
+    _, _ -> Error(Nil)
+  }
+  let put = fn(file, load) {
+    Model(..model, entries: dict.insert(model.entries, file, load))
+  }
+  case wanted {
+    Error(_) -> #(model, effect.none())
+    Ok(#(file, 0)) -> #(put(file, Loaded([])), effect.none())
+    Ok(#(file, _)) ->
+      case dict.get(model.entries, file) {
+        Ok(Loaded(_)) | Ok(Loading) -> #(model, effect.none())
+        _ -> #(
+          put(file, Loading),
+          rsvp.get(
+            "./bulletin/" <> file <> ".json",
+            rsvp.expect_json(bulletin.entries_decoder(), EntriesArrived(file, _)),
+          ),
+        )
+      }
+  }
+}
+
+// ---------------------------------------------------------------- listas para elegir
+
+/// "Avisar" y "Pedir" llegan con el hospital o la medicina ya puestos si se viene de su página.
+fn prefill(model: Model) -> Model {
+  case model.route, model.index {
+    route.Tell(hospital, medicine), Loaded(index) -> {
+      let tell = case model.tell.status {
+        Sent(_) | KeptHere ->
+          Tell(..model.tell, medicine: nobody, outcome: None, status: Writing)
+        _ -> model.tell
+      }
+      Model(
+        ..model,
+        tell: Tell(
+          ..tell,
+          hospital: put_hospital(index, hospital, tell.hospital),
+          medicine: put_medicine(index, medicine, tell.medicine),
+        ),
+      )
+    }
+    route.Ask(hospital, medicine), Loaded(index) ->
+      Model(
+        ..model,
+        ask: Ask(
+          ..model.ask,
+          hospital: put_hospital(index, hospital, model.ask.hospital),
+          medicine: put_medicine(index, medicine, model.ask.medicine),
+        ),
+      )
+    _, _ -> model
+  }
+}
+
+fn put_hospital(index: Index, id: String, current: Choosing) -> Choosing {
+  bulletin.find_hospital(index, id)
+  |> result.map(fn(h) { Choosing(picker.new(h.name), h.id) })
+  |> result.unwrap(current)
+}
+
+fn put_medicine(index: Index, id: String, current: Choosing) -> Choosing {
+  bulletin.find_medicine(index, id)
+  |> result.map(fn(m) { Choosing(picker.new(bulletin.medicine_label(m)), m.id) })
+  |> result.unwrap(current)
+}
+
+pub fn hospital_choices(index: Index, query: String) -> List(Choice) {
+  search.best(
+    index.hospitals,
+    query,
+    6,
+    fn(h) { h.name <> " " <> h.city },
+    fn(h) {
+      case h.sample {
+        True -> 0
+        False -> 1
+      }
+    },
+  )
+  |> list.map(fn(h) { Choice(h.id, h.name, place(index, h)) })
+}
+
+pub fn medicine_choices(index: Index, query: String) -> List(Choice) {
+  search.best(index.medicines, query, 7, bulletin.medicine_label, fn(m) {
+    m.tracked
+  })
+  |> list.map(fn(m) {
+    Choice(m.id, bulletin.medicine_label(m), bulletin.plain_form(m.form))
+  })
+}
+
+/// El buscador de la portada junta las tres cosas; el id de cada resultado es su dirección.
+pub fn search_choices(index: Index, query: String) -> List(Choice) {
+  let provinces =
+    search.best(index.provinces, query, 2, fn(p) { p.name }, fn(_) { 0 })
+    |> list.map(fn(p) {
+      Choice(route.href(route.Province(p.id)), p.name, "Provincia")
+    })
+  let hospitals =
+    hospital_choices(index, query)
+    |> list.take(3)
+    |> list.map(fn(c) { Choice(..c, id: route.href(route.Hospital(c.id))) })
+  let medicines =
+    medicine_choices(index, query)
+    |> list.map(fn(c) { Choice(..c, id: route.href(route.Medicine(c.id))) })
+  list.flatten([provinces, hospitals, medicines]) |> list.take(8)
+}
+
+pub fn place(index: Index, hospital: bulletin.Hospital) -> String {
+  let province =
+    bulletin.find_province(index, hospital.province)
+    |> result.map(fn(p) { p.name })
+    |> result.unwrap("")
+  case hospital.sample, hospital.city {
+    True, _ -> "Inventado, para la muestra"
+    False, "" -> province
+    False, city if city == province -> city
+    False, city -> city <> ", " <> province
+  }
+}
+
+// ---------------------------------------------------------------- carta y títulos
+
+pub fn to_letter(model: Model) -> Letter {
+  let ask = model.ask
+  let city = case model.index {
+    Loaded(index) ->
+      bulletin.find_hospital(index, ask.hospital.id)
+      |> result.map(fn(h) { h.city })
+      |> result.unwrap("")
+    _ -> ""
+  }
+  Letter(
+    hospital: ask.hospital.picker.text,
+    city:,
+    medicine: ask.medicine.picker.text,
+    name: ask.name,
+    document: ask.document,
+    contact: ask.contact,
+    date: model.today,
+  )
+}
+
+pub fn title(model: Model) -> String {
+  let named = fn(name) { name <> " · botica" }
+  let found = fn(find: fn(Index) -> Result(String, Nil)) {
+    case model.index {
+      Loaded(index) ->
+        named(result.unwrap(find(index), "Este casillero no existe"))
+      _ -> "botica"
+    }
+  }
+  case model.route {
+    route.Home -> "botica: qué medicinas faltan en los hospitales públicos"
+    route.Province(id) -> {
+      use index <- found
+      bulletin.find_province(index, id) |> result.map(fn(p) { p.name })
+    }
+    route.Hospital(id) -> {
+      use index <- found
+      bulletin.find_hospital(index, id) |> result.map(fn(h) { h.name })
+    }
+    route.Medicine(id) -> {
+      use index <- found
+      bulletin.find_medicine(index, id) |> result.map(bulletin.medicine_label)
+    }
+    route.Tell(..) -> named("Contar cómo me fue")
+    route.Ask(..) -> named("Pedir explicaciones")
+    route.Method -> named("Cómo sabemos")
+    route.Lost -> named("Este casillero no existe")
+  }
+}
+
+pub fn entry_files(model: Model) -> List(#(String, Load(List(Entry)))) {
+  dict.to_list(model.entries)
+}
+
+pub fn compare_days(x: Day, y: Day) -> order.Order {
+  day.compare(x, y)
+}

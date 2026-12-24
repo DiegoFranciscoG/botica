@@ -1,0 +1,20 @@
+{
+  "name": "botica-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "gleam": "gleam build",
+    "dev": "gleam build && vite",
+    "build": "gleam build && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "vite": "^8.4.6"
+  }
+}
