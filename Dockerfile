@@ -2,7 +2,7 @@
 ARG GLEAM=ghcr.io/gleam-lang/gleam:v1.19.2-scratch
 FROM ${GLEAM} AS gleam
 
-FROM node:24.24.0-alpine3.25 AS web
+FROM node:26.15.1-alpine3.25 AS web
 COPY --from=gleam /bin/gleam /usr/local/bin/gleam
 WORKDIR /src
 COPY core core
@@ -13,7 +13,7 @@ COPY web .
 # "/" quiere decir que la API está en la misma dirección que la página.
 RUN VITE_BOTICA_API=/ npm run build
 
-FROM erlang:28.5.0.11-alpine AS server
+FROM erlang:29.2.0.0-alpine AS server
 COPY --from=gleam /bin/gleam /usr/local/bin/gleam
 WORKDIR /src
 COPY core core
@@ -24,7 +24,7 @@ COPY server/src src
 COPY server/priv priv
 RUN gleam export erlang-shipment
 
-FROM erlang:28.5.0.11-alpine
+FROM erlang:29.2.0.0-alpine
 RUN apk upgrade --no-cache && adduser -D -H -u 10001 botica
 COPY --from=server /src/server/build/erlang-shipment /app
 COPY --from=web /src/web/dist /app/site
