@@ -28,6 +28,8 @@ FROM erlang:28.5.0.11-alpine
 RUN apk upgrade --no-cache && adduser -D -H -u 10001 botica
 COPY --from=server /src/server/build/erlang-shipment /app
 COPY --from=web /src/web/dist /app/site
+# Esta carpeta se comparte con el servicio que actualiza el boletín, que corre con el mismo usuario.
+RUN chown -R 10001 /app/site/bulletin
 USER 10001
 ENV BOTICA_SITE=/app/site BOTICA_INTERFACE=0.0.0.0 PORT=8000
 EXPOSE 8000

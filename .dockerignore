@@ -7,9 +7,9 @@
 **/dist
 **/test
 **/e2e
+**/tests
+**/.venv
+**/__pycache__
 art
-catalogs
 data
 docs
-forecast
-seeds

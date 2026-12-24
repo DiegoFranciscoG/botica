@@ -1,4 +1,4 @@
-# La página, el servidor y avisos de muestra.
+# La página, el servidor de avisos y el programa que actualiza los datos.
 #   cp .env.example .env   (y cambia los dos valores)
 #   docker compose up --build
 services:
@@ -23,8 +23,11 @@ services:
       BOTICA_DB_HOST: db
       BOTICA_DB_PASSWORD: ${POSTGRES_PASSWORD}
       BOTICA_SECRET: ${BOTICA_SECRET:?define BOTICA_SECRET en .env}
+      BOTICA_TRUST_PROXY: ${BOTICA_TRUST_PROXY:-false}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - boletin:/app/site/bulletin:ro
     depends_on:
       db:
         condition: service_healthy
@@ -33,21 +36,27 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Carga avisos inventados sobre hospitales inventados y termina.
-  muestra:
-    image: postgres:18.7-alpine3.25
-    user: postgres
-    environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+  # Baja los contratos públicos (unos 800 MB la primera vez) y rehace el boletín cada semana.
+  # El servidor lo toma solo, sin reiniciarse.
+  boletin:
+    build:
+      context: .
+      dockerfile: forecast/Dockerfile
+    image: botica-boletin:1.0.0
+    command: ["update", "--catalogs", "/catalogs", "--target", "/boletin", "--folder", "/descargas", "--every-days", "7", "--since", "${BOTICA_SINCE:-2018}"]
     volumes:
-      - ./seeds:/seeds:ro
-    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "db", "-U", "botica", "-d", "botica", "-f", "/seeds/avisos-de-muestra.sql"]
+      - boletin:/boletin
+      - descargas:/descargas
     depends_on:
       server:
         condition: service_healthy
+    restart: unless-stopped
     read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
 volumes:
   datos:
+  boletin:
+  descargas:
