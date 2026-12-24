@@ -40,24 +40,49 @@ Lo que enseñaron las órdenes reales y no dice la documentación:
 - Su código de medicina viene en `additionalClassifications`, con un punto: `35260.367686`.
 - Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, se muestra con el nombre a secas y no entra en los plazos.
 - Una misma entidad cambia de nombre con los años. Lo que no cambia es su RUC.
-- Desde 2024 muchas subastas anotan el renglón con el nombre del grupo, "Medicamentos para usos terapéuticos o profilácticos", y no con la medicina. En una muestra al azar de 20 lotes de 2025 eran 5. El nombre queda, si acaso, en la descripción del proceso.
+- Desde 2024 muchas subastas anotan el renglón con el nombre del grupo, "Medicamentos para usos terapéuticos o profilácticos", y no con la medicina. El nombre queda, si acaso, en el título del proceso, y se busca ahí. Son menos de lo que parecía: en una muestra de 20 lotes de 2025 eran 5, y en la lectura completa solo 162 renglones se quedaron sin nombre. Otros 250, desde 2025, dicen "varios", un capítulo del cuadro nacional o "revisar especificaciones".
+- Más de la mitad de los renglones que nombran una medicina de la lista no dicen la concentración. Muchos traen un código anterior, que empieza por 35250. Si el título de la orden la dice, se toma de ahí.
+- La salud de la Armada y la de la Policía compran con nombres que no dicen "hospital". La [Dirección Nacional de Atención Integral en Salud](https://isspol.org.ec/wp-content/uploads/2025/06/14._informe_impacto_presupuestario_te_ho_se_es-signed0497640001746114402.pdf) es de la Policía Nacional.
 - Los códigos que empiezan por 3529 son insumos y no medicinas, aunque el clasificador los ponga junto a ellas.
 - En Latacunga y en Ambato hay dos hospitales generales, uno del Ministerio y otro del IESS. El RUC los separa: [0560005770001](https://salud.gob.ec/wp-content/uploads/2020/10/INFORME-FINAL-HOSPITAL-LATACUNGA.pdf) es el del Ministerio en Latacunga; [0560012550001](https://iess.gob.ec/documents/10162/25833327/INFORME+RENDICION+DE+CUENTAS+UNIDADES+MEDICAS+HOSPITAL+GENERAL+LATACUNGA) y [1865020860001](https://iess.gob.ec/documents/10162/22356701/INFORME+DE+RENDICION+DE+CUENTAS+HOSPITAL+GENERAL+AMBATO) son los del IESS.
 - En esas órdenes, desde 2022 casi ningún hospital repite la compra de insulina por catálogo. "No consta otra compra" puede querer decir que ahora compra por otra vía.
 
 ### Los meses que faltan
 
-La copia del registro no trae **ninguna** orden de catálogo de julio de 2024, de enero, abril, mayo, julio,
-octubre y diciembre de 2025, ni de enero de 2026. Se comprobó de tres formas:
+A la copia del registro le faltan las órdenes de catálogo de 26 meses desde 2018:
+
+| Año | Meses sin órdenes |
+|---|---|
+| 2018 | marzo |
+| 2019 | febrero, marzo, abril |
+| 2021 | junio, noviembre |
+| 2022 | enero, abril, mayo, junio, agosto, octubre, noviembre, diciembre |
+| 2023 | marzo, julio, noviembre, diciembre |
+| 2024 | mayo, julio |
+| 2025 | enero, abril, mayo, julio, octubre, diciembre |
+
+El programa los busca en cada lectura: un mes falta si trae menos de la vigésima parte de las órdenes que sus
+vecinos. Se comprobó de tres formas:
 
 - Los números de orden saltan. Marzo de 2025 termina cerca de la 2.815.651 y junio empieza cerca de la
   2.861.775: hay unas 46.000 órdenes de por medio.
 - [Otra descarga](https://github.com/Sacost586swag/verificador-descripciones-ia) del archivo de 2025, hecha el
   5 de diciembre de 2026, tampoco tiene órdenes de esos seis meses.
 - La [extracción de insulina](https://github.com/andresalmeida/a-medias-no-cuenta), que salió de la API del
-  SERCOP y no del registro, sí tiene órdenes de julio de 2024.
+  SERCOP y no del registro, sí tiene órdenes en los 20 meses que faltan entre 2018 y 2024. Esa extracción
+  termina en 2024.
 
-Solo faltan las órdenes de catálogo: subastas sí hay en los ocho meses.
+Solo faltan las órdenes de catálogo: subastas sí hay, por lo menos en los meses de 2024 y 2025.
+
+## Quién compra para la red del Ministerio
+
+| Fuente | Qué se tomó |
+|---|---|
+| [El Mercurio, 27 may 2026](https://elmercurio.com.ec/?p=1258921) | El Decreto Ejecutivo 393 creó la Empresa Pública de Abastecimiento, Infraestructura y Logística en Salud, AIL E.P., para comprar y distribuir medicinas. |
+| [Primicias, 15 oct 2026](https://www.primicias.ec/sociedad/asignacion-presupuesto-compra-medicamentos-empresa-publica-ail-ministerio-salud-135043/) | El Ministerio le asignó 17 millones de dólares para su primera compra, destinada a los establecimientos de su red. |
+
+En el registro ya hay 35 renglones de medicinas a nombre de AIL E.P. hasta el 7 de noviembre de 2026. Desde
+entonces, lo que compre la matriz ya no cuenta toda la historia: botica mira a las dos.
 
 ## Hospitales
 
@@ -109,23 +134,24 @@ Lo que no se pudo comprobar en una fuente oficial. Conviene revisarlo antes de u
 
 - El 24 de diciembre de 2026 [`datos.yml`](../.github/workflows/datos.yml) descargó y leyó los nueve
   archivos de 2018 a 2026, unos 800 MB, en ocho minutos. Las compras llegaban al 7 de noviembre.
-- La segunda lectura, el mismo día y con el lector corregido, revisó 582.891 renglones de productos
-  farmacéuticos y reconoció 88.098 compras de 269 entidades. Otros 97.961 daban el nombre de la medicina sin
-  la concentración, 63.967 no estaban en la lista y 13.802 tenían una fecha imposible.
-- El cálculo de riesgo dio examen con 144.749 casos de 279 entidades y no se publicó. Le ganó a la regla
-  simple por 4,1 % (error de Brier de 0,0612 contra 0,0638), pero en 94 de cada 100 casos la compra no llegó
-  en 90 días: avisar que casi todo seguirá igual no le sirve a nadie.
+- La tercera lectura, el mismo día y con el lector corregido, revisó 582.891 renglones de productos
+  farmacéuticos y reconoció 88.240 compras de 273 entidades. Otros 100.581 daban el nombre de la medicina sin
+  la concentración, 4.768 no estaban en la lista, 62.985 no eran medicinas y 13.821 tenían una fecha imposible.
+- El cálculo de riesgo dio examen con 66.619 casos de 279 entidades, sin los trimestres que tienen meses
+  faltantes, y no se publicó. Le ganó a la regla simple por 18,4 % (error de Brier de 0,0592 contra 0,0725),
+  pero en 94 de cada 100 casos la compra no llegó en 90 días, y sus porcentajes se apartan en promedio 8,8
+  puntos de lo que después pasó.
 - Siete órdenes de insulina glargina de la página, de siete hospitales, coinciden en número de proceso y fecha
   con [otra extracción](https://github.com/andresalmeida/a-medias-no-cuenta) de los mismos datos abiertos. El
   buscador del SERCOP no respondió, así que ninguna se comparó con el contrato firmado.
-- Con la segunda lectura, 26 de 272 entidades conservaban la lista de lo que no han vuelto a comprar: 114 no
-  tenían contratos en seis meses y 115 se atrasaban en más de la mitad. Aplicando a esa misma lectura los
-  meses faltantes y el cruce con el Ministerio, son 102. En el Hospital Vicente Corral Moscoso, de 105 medicinas
-  atrasadas quedan 4; de las que compraba, 146 las compró después el Ministerio.
-- Se revisaron a mano las 4 de ese hospital, las 4 del Homero Castanier Crespo y las que salen en los dos
-  hospitales de especialidades del IESS con más contratos: en ninguna consta una compra posterior de la misma
-  presentación.
+- 82 de 273 entidades tienen lista de lo que no han vuelto a comprar; con la lectura anterior eran 26 de 272.
+  De las demás, 68 no tienen contratos en seis meses, 17 se atrasan en más de la mitad y 106 no tienen atrasos
+  que mostrar. En 97 se ve además qué compró después el Ministerio.
+- En el Hospital Vicente Corral Moscoso, de 105 medicinas atrasadas quedan 5; de las que compraba, 146 las
+  compró después el Ministerio.
+- En ninguna de esas 5 consta una compra posterior de la matriz. Con la lectura anterior se revisaron igual las 4
+  del Homero Castanier Crespo y las de los dos hospitales de especialidades del IESS con más contratos: en
+  ninguna constaba una compra posterior de la misma presentación.
 - El lector nuevo se probó con 5.783 órdenes de catálogo de insulina, sin perder ninguna, y con el título real de 176
   subastas: encuentra la medicina en 97. Las otras 79 no la dicen o compran otra cosa, como bombas de insulina.
-- Falta leer todos los contratos con el lector nuevo. Ahí se verá cuántas subastas de 2024 en adelante dicen
-  la medicina en la descripción del proceso.
+- Falta medir en GitHub cuántas concentraciones se recuperan del título y qué cambian las compras de AIL E.P.

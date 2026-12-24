@@ -193,12 +193,12 @@ La pregunta es: esta compra ya va tarde, ¿seguirá sin llegar en tres meses? Co
 
 | Compras reales | Casos | Error de la regla | Error del cálculo | ¿Se publica? |
 |---|---|---|---|---|
-| Todas las medicinas, de 2018 al 7 de noviembre de 2026 | 144.749 de 279 entidades | 0,0638 | 0,0612 | No |
+| Todas las medicinas, de 2018 al 7 de noviembre de 2026 | 66.619 de 279 entidades | 0,0725 | 0,0592 | No |
 | Solo insulina, de 2015 a 2024 | 3.935 de 321 entidades | 0,0470 | 0,0343 | No |
 
 El error es el de Brier: más bajo es mejor. En los dos casos el cálculo gana y aun así no se publica: en 94 y 97 de cada 100 la compra siguió sin llegar, y decirlo una por una no agrega nada. De ahí salieron dos condiciones nuevas del examen: la regla compite también hecha solo con lo más reciente, y el resultado tiene que variar de un caso a otro.
 
-Esa medición todavía contaba como atraso los meses que le faltan a la fuente. Ya no: los trimestres con un mes faltante quedan fuera del examen.
+Con todas las medicinas hay otra razón: sus porcentajes se apartan en promedio 8,8 puntos de lo que después pasó. Los trimestres con meses que le faltan a la fuente quedan fuera del examen.
 
 El examen se repite con cada lectura y su resultado sale en la página "Cómo sabemos". Si no pasa, la página enseña las compras y los plazos, sin probabilidades.
 
@@ -225,8 +225,8 @@ Modelo de amenazas en [SECURITY.md](SECURITY.md).
 - **Lo que no se reconoce no se adivina.** Más de la mitad de los renglones que nombran una medicina de la lista no dicen la concentración. Se muestran con el nombre a secas y cuentan como compra, pero no entran en los plazos ni en el examen.
 - **"No ha vuelto a comprar", no "falta".** Una compra tarde no prueba que la bodega esté vacía. La página lo dice con esas palabras.
 - **No se culpa a quien cambió de forma de comprar.** La primera lectura real señalaba unas 110 medicinas atrasadas en un hospital cuya última compra reconocida era de más de un año antes. No era el hospital: a la fuente le faltaban meses enteros, y casi todo lo demás lo había comprado el Ministerio. Con seis meses sin contratos propios, o con más de la mitad de sus medicinas atrasadas a la vez, la lista se retira.
-- **Un hueco en los datos no es un atraso.** La copia pública de los contratos no trae ninguna orden de catálogo de ocho meses entre julio de 2024 y enero de 2026. El programa los detecta solo, los publica en la página y cuenta el plazo desde que termina el último.
-- **La medicina puede estar en el título.** Desde 2024 muchas subastas anotan "medicamentos para usos terapéuticos" en el renglón y el nombre solo en la descripción del proceso. Se busca ahí. Si tampoco está, se cuenta como contrato que no dice de qué es.
+- **Un hueco en los datos no es un atraso.** La copia pública de los contratos no trae las órdenes de catálogo de 26 meses desde 2018; el último es diciembre de 2025. El programa los detecta solo, los publica en la página y cuenta el plazo desde que termina el último.
+- **La medicina puede estar en el título.** Hay subastas que anotan "medicamentos para usos terapéuticos" en el renglón y órdenes que no dicen la concentración. Las dos cosas se buscan en el título del proceso. Si tampoco está, se cuenta como contrato que no dice de qué es.
 - **El cálculo tiene que ganarse su lugar.** Si no supera a la regla simple con el 95 % de confianza, la página lo esconde y explica por qué.
 - **El intervalo se sortea por hospital.** Los casos de un mismo hospital se parecen, y contarlos como independientes haría ver al modelo mejor de lo que es.
 - **Casilleros en lugar de un mapa.** Galápagos y Santo Domingo casi no se ven en un mapa. Aquí cada provincia ocupa lo mismo y queda cerca de sus vecinas.

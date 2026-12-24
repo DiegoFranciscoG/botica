@@ -76,8 +76,9 @@ erDiagram
         date purchases_to "vacía en el base"
         json reading "renglones leídos y descartados"
         json files "huella de cada archivo leído"
+        json orders "órdenes de catálogo de cada mes en la fuente"
         json gaps "meses que le faltan a la fuente"
-        json central "quién compra para la red del Ministerio"
+        json central "quién compra para la red del Ministerio: la matriz y AIL E.P."
         int horizon_days "90"
     }
     PROVINCE {
@@ -91,7 +92,7 @@ erDiagram
     }
     HOSPITAL_ITEM {
         string id PK "del catálogo, o el RUC de la entidad"
-        string network "MSP, IESS o vacío si llegó con sus contratos"
+        string network "MSP, IESS, Armada, Policía Nacional o vacío si no consta"
         int tracked "parejas con compras"
         int late "compras atrasadas que se muestran"
         date last_on "último contrato de medicinas"
@@ -123,7 +124,7 @@ erDiagram
         bool late
         int risk "de cada 100; vacío si no pasó el examen"
         bool unclear "el contrato no dice la concentración"
-        json central "compra posterior del Ministerio: fecha, unidades y proceso"
+        json central "compra posterior para su red: fecha, unidades, proceso y quién"
     }
     BOUGHT {
         string hospital FK
@@ -172,8 +173,9 @@ vigésima parte de las órdenes que tienen los de alrededor y esos pasan de 500.
 corre desde su última compra o desde el fin del último mes faltante, lo que sea más tarde.
 
 En los hospitales, distritos y zonas del Ministerio de Salud (`network` = `MSP`) se cruza además lo que
-compró la matriz, RUC 1760001120001. Si compró la misma medicina después que el hospital, no cuenta como
-atrasada y se muestra esa compra. El contrato no dice a qué hospital llegó, y la página tampoco lo afirma.
+compraron la matriz, RUC 1760001120001, y AIL E.P., la empresa pública que se creó en mayo de 2026 para
+abastecer a esa red. Si alguna compró la misma medicina después que el hospital, no cuenta como atrasada y se
+muestra esa compra. El contrato no dice a qué hospital llegó, y la página tampoco lo afirma.
 
 Tampoco se dice que a un hospital le tocaba comprar en tres casos:
 
@@ -183,8 +185,8 @@ Tampoco se dice que a un hospital le tocaba comprar en tres casos:
 | Cambió su forma de comprar (`changed`) | Al menos 10 medicinas de compra repetida y más de la mitad atrasadas | Cuántas de cuántas, sin nombrarlas |
 | Compró la misma medicina sin decir la concentración | Un contrato más nuevo que da solo el nombre | Esa compra, con el nombre a secas |
 
-Un hospital del Ministerio sin contratos propios (`central`) sí conserva su lista, porque se sabe qué compró
-la matriz.
+Un hospital del Ministerio sin contratos propios (`central`) sí conserva su lista, porque se sabe qué
+compraron la matriz y AIL E.P.
 
 En las subastas la cantidad "1" suele ser el lote completo. Ahí la página dice "sin cantidad detallada".
 Los 180 días, las 10 medicinas y la mitad son decisiones del proyecto, no reglas del SERCOP.
