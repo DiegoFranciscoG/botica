@@ -2,6 +2,7 @@
 
 import botica_core/bulletin.{
   type Entry, type Index, Bought, Entry, Hospital, Index, Model as Forecast,
+  Supply,
 }
 import botica_core/day
 import botica_core/report.{Confirmed, Missing, Report}
@@ -69,6 +70,9 @@ fn with_purchases(change: fn(Index) -> Index) -> Index {
       2,
       Some(day.add(today(), -20)),
       bulletin.Holds,
+      0,
+      0,
+      None,
     )
   Index(
     ..base,
@@ -124,6 +128,7 @@ fn entries() -> List(Entry) {
       False,
       None,
       False,
+      None,
     ),
     Entry(
       "paracetamol-solido-oral-500-mg",
@@ -136,6 +141,7 @@ fn entries() -> List(Entry) {
       True,
       Some(70),
       False,
+      None,
     ),
   ]
 }
@@ -228,14 +234,85 @@ pub fn a_hospital_that_stopped_buying_is_not_blamed_test() {
   let quiet = show(bulletin.Quiet)
   assert says(
     quiet,
-    "No constan contratos propios desde el 5 de agosto de 2025",
+    "No constan contratos propios de medicinas desde el 5 de agosto de 2025",
   )
-  assert says(quiet, "Primicias, 23 de enero de 2026")
+  // Los contratos no dicen por qué dejó de comprar, así que la página tampoco.
+  assert says(quiet, "Los contratos no dicen por qué.")
+  assert !says(quiet, "centralizada")
   assert !says(quiet, "Lo que no ha vuelto a comprar")
 
   let changed = show(bulletin.Changed(overdue: 45, usual: 60))
   assert says(changed, "De 60 medicinas que compraba seguido, 45 pasaron")
   assert !says(changed, "Tocaba otra hace")
+}
+
+pub fn what_the_ministry_bought_is_shown_apart_test() {
+  let bought = Supply(day.add(today(), -40), Some(1_200_000), "CE-MATRIZ-9")
+  let real =
+    with_purchases(fn(index) {
+      let assert [invented, ..rest] = index.hospitals
+      let matrix =
+        Hospital(..invented, id: "matriz", name: "La Matriz", network: "MSP")
+      let ours =
+        Hospital(
+          ..invented,
+          network: "MSP",
+          habit: bulletin.Central,
+          last_on: Some(day.add(today(), -506)),
+          covered: 1,
+          unnamed: 3,
+          unnamed_on: Some(day.add(today(), -60)),
+        )
+      Index(
+        ..index,
+        hospitals: [ours, matrix, ..rest],
+        central: Some("matriz"),
+        gaps: [
+          "2025-12",
+          "2026-01",
+        ],
+      )
+    })
+  let assert [first, late] = entries()
+  let list = [Entry(..first, central: Some(bought)), late]
+  let page =
+    open_real("/hospital/prueba", real)
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(list)))
+  assert says(page, "Lo que compró después el Ministerio")
+  assert says(page, "CE-MATRIZ-9")
+  assert says(page, "1.200.000 unidades, el 14 de noviembre de 2026")
+  assert says(
+    page,
+    "Lo que no han vuelto a comprar ni el hospital ni el Ministerio",
+  )
+  assert says(page, "3 contratos de medicinas que no dicen de cuáles")
+  assert says(page, "les faltan las órdenes de enero de 2026")
+  assert says(
+    simulate.message(page, HashChanged("/como-sabemos")),
+    "diciembre de 2025; enero de 2026",
+  )
+
+  // La carta pregunta por la compra del Ministerio y a dónde fue.
+  let row =
+    Entry(..first, id: "matriz", process: "CE-MATRIZ-9", last_on: bought.on)
+  let page =
+    page
+    |> simulate.message(HashChanged("/pedir/prueba/" <> losartan))
+    |> simulate.message(EntriesArrived("medicines/" <> losartan, Ok([row])))
+  // La del hospital es más nueva: la del Ministerio ya no explica nada.
+  assert !says(page, "CE-MATRIZ-9")
+  let page =
+    simulate.message(
+      page,
+      EntriesArrived(
+        "hospitals/prueba",
+        Ok([
+          Entry(..first, last_on: day.add(today(), -300)),
+        ]),
+      ),
+    )
+  assert says(page, "CE-MATRIZ-9")
+  assert says(page, "se asignaron a este hospital")
 }
 
 pub fn a_contract_without_details_says_so_test() {
@@ -251,6 +328,7 @@ pub fn a_contract_without_details_says_so_test() {
       False,
       None,
       True,
+      None,
     ),
     ..entries()
   ]

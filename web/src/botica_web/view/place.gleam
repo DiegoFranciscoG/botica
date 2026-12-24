@@ -13,7 +13,7 @@ import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/order
 import gleam/result
 import lustre/attribute as a
@@ -207,17 +207,8 @@ pub fn hospital(
       fn(pair) { medicine_name(index, pair.1) },
       "Lo que encontró la gente en esta farmacia",
     ),
-    stopped(index, hospital),
-    purchases(
-      model,
-      index,
-      "hospitals/" <> hospital.id,
-      medicine_name(index, _),
-      newest: "Lo último que compró",
-      due: "Lo que no ha vuelto a comprar",
-      whose: "de este hospital",
-      habit: hospital.habit,
-    ),
+    stopped(hospital),
+    contracts(model, index, hospital),
   ]
 }
 
@@ -231,93 +222,173 @@ fn network(hospital: Hospital) -> String {
 }
 
 /// Primero lo que consta en los contratos y después lo que se deduce de ellos.
-fn purchases(
+fn contracts(
   model: Model,
   index: Index,
-  file: String,
-  name: fn(String) -> Element(Message),
-  newest newest: String,
-  due due: String,
-  whose whose: String,
-  habit habit: bulletin.Habit,
+  hospital: Hospital,
 ) -> Element(Message) {
-  use entries <- parts.with_entries(model, file)
+  use entries <- parts.with_entries(model, "hospitals/" <> hospital.id)
+  let name = medicine_name(index, _)
   let late = list.filter(entries, fn(entry) { entry.late })
+  let supplied = list.filter(entries, fn(entry) { entry.central != None })
   element.fragment([
     html.section([a.class("hoja")], [
       parts.stamp(parts.Official),
-      html.h2([], [html.text(newest)]),
+      html.h2([], [html.text("Lo último que compró")]),
       case entries {
-        [] ->
-          html.p([a.class("nada")], [
-            html.text(case index.kind {
-              bulletin.Base ->
-                "Los contratos todavía no se han leído. Entran solos con la primera revisión."
-              bulletin.Real ->
-                "No hay ninguna compra "
-                <> whose
-                <> " en los contratos públicos de los últimos dos años y medio. Puede haber llegado por otra vía."
-            }),
-          ])
+        [] -> nothing(index, "de este hospital")
         _ -> parts.newest(entries, name, model.today)
       },
+      unnamed(hospital),
     ]),
-    case late {
+    case supplied {
       [] -> element.none()
       _ ->
         html.section([a.class("hoja")], [
-          parts.stamp(parts.Estimate),
-          html.h2([], [html.text(due)]),
+          parts.stamp(parts.Official),
+          html.h2([], [html.text("Lo que compró después el Ministerio")]),
           html.p([a.class("aclara")], [
             html.text(
-              "Pasó el plazo de siempre y no consta otra compra. No quiere decir que falte: puede quedar en bodega o haber llegado por la compra centralizada. ",
+              case supplied {
+                [_] ->
+                  "Una de las medicinas que compraba este hospital la compró luego el Ministerio de Salud para su red. "
+                _ ->
+                  int.to_string(list.length(supplied))
+                  <> " de las medicinas que compraba este hospital las compró luego el Ministerio de Salud para su red. "
+              }
+              <> "Consta la compra, no a qué hospital llegó: eso se puede ",
             ),
-            parts.source(index, centralized),
+            parts.link(route.Ask(hospital.id, ""), "", "pedir por escrito"),
+            html.text("."),
           ]),
-          parts.overdue(late, name, model.today),
+          parts.supplied(supplied, name, model.today),
         ])
     },
-    case habit {
-      bulletin.Changed(overdue:, usual:) ->
-        html.section([a.class("hoja")], [
-          parts.stamp(parts.Estimate),
-          html.h2([], [html.text("Lo que no ha vuelto a comprar")]),
+    case late, hospital.habit {
+      _, bulletin.Changed(overdue:, usual:) ->
+        doubt(due(hospital), [
           html.p([a.class("aclara")], [
             html.text(
               "De "
               <> int.to_string(usual)
               <> " medicinas que compraba seguido, "
               <> int.to_string(overdue)
-              <> " pasaron su plazo de siempre. Son demasiadas para señalar una: pueden faltar o llegar ahora por la compra centralizada, y los contratos no dicen cuál de las dos. ",
+              <> " pasaron su plazo de siempre. Son demasiadas para señalar una: los contratos no dicen si faltan o si llegan por otra vía."
+              <> blind(index),
             ),
-            parts.source(index, centralized),
           ]),
         ])
-      _ -> element.none()
+      [], _ -> element.none()
+      _, _ ->
+        doubt(due(hospital), [
+          html.p([a.class("aclara")], [
+            html.text(
+              "Pasó el plazo de siempre y no consta otra compra. No quiere decir que falte: puede quedar en bodega o haber llegado por otra vía."
+              <> blind(index),
+            ),
+          ]),
+          parts.overdue(late, name, model.today),
+        ])
     },
   ])
 }
 
-const centralized = "primicias-centralizada"
+fn due(hospital: Hospital) -> String {
+  case hospital.network {
+    "MSP" -> "Lo que no han vuelto a comprar ni el hospital ni el Ministerio"
+    _ -> "Lo que no ha vuelto a comprar"
+  }
+}
+
+fn doubt(title: String, body: List(Element(a))) -> Element(a) {
+  html.section([a.class("hoja")], [
+    parts.stamp(parts.Estimate),
+    html.h2([], [html.text(title)]),
+    ..body
+  ])
+}
+
+fn nothing(index: Index, whose: String) -> Element(a) {
+  html.p([a.class("nada")], [
+    html.text(case index.kind {
+      bulletin.Base ->
+        "Los contratos todavía no se han leído. Entran solos con la primera revisión."
+      bulletin.Real ->
+        "No hay ninguna compra "
+        <> whose
+        <> " en los contratos públicos de los últimos dos años y medio. Puede haber llegado por otra vía."
+    }),
+  ])
+}
+
+/// Contratos que dicen "medicamentos" y nada más. Se cuentan porque ahí puede estar lo que parece faltar.
+fn unnamed(hospital: Hospital) -> Element(a) {
+  case hospital.unnamed, hospital.unnamed_on {
+    0, _ | _, None -> element.none()
+    1, Some(on) ->
+      html.p([a.class("nota")], [
+        html.text(
+          "En el último año firmó además un contrato de medicinas que no dice de cuáles, el "
+          <> day.to_spanish(on)
+          <> ".",
+        ),
+      ])
+    many, Some(on) ->
+      html.p([a.class("nota")], [
+        html.text(
+          "En el último año firmó además "
+          <> int.to_string(many)
+          <> " contratos de medicinas que no dicen de cuáles. El último es del "
+          <> day.to_spanish(on)
+          <> ".",
+        ),
+      ])
+  }
+}
+
+/// Desde cuándo corre el plazo si a la fuente le faltan meses.
+fn blind(index: Index) -> String {
+  case list.reverse(index.gaps) {
+    [] -> ""
+    [last, ..rest] ->
+      " A los datos del SERCOP les faltan las órdenes de "
+      <> say.month(last)
+      <> case rest {
+        [] -> ""
+        [_] -> " y de otro mes"
+        _ -> " y de otros " <> int.to_string(list.length(rest)) <> " meses"
+      }
+      <> ". Por eso el plazo se cuenta desde que terminó "
+      <> say.month(last)
+      <> "."
+  }
+}
 
 /// Un hospital sin contratos propios no dejó de tener medicinas: dejó de constar aquí.
-fn stopped(index: Index, hospital: Hospital) -> Element(Message) {
+fn stopped(hospital: Hospital) -> Element(Message) {
+  let say = fn(last_on, text) {
+    html.section([a.class("hoja")], [
+      parts.stamp(parts.Official),
+      html.h2([], [
+        html.text(
+          "No constan contratos propios de medicinas desde el "
+          <> day.to_spanish(last_on),
+        ),
+      ]),
+      html.p([a.class("aclara")], [html.text(text)]),
+    ])
+  }
   case hospital.habit, hospital.last_on {
     bulletin.Quiet, Some(last_on) ->
-      html.section([a.class("hoja")], [
-        parts.stamp(parts.Official),
-        html.h2([], [
-          html.text(
-            "No constan contratos propios desde el " <> day.to_spanish(last_on),
-          ),
-        ]),
-        html.p([a.class("aclara")], [
-          html.text(
-            "La red pública está pasando a comprar medicinas de forma centralizada, así que lo que hoy llega a esta farmacia puede no constar aquí. ",
-          ),
-          parts.source(index, centralized),
-        ]),
-      ])
+      say(
+        last_on,
+        "Los contratos no dicen por qué. Lo que hoy llega a esta farmacia puede venir por otra vía y no constar aquí, así que no señalamos ninguna.",
+      )
+    bulletin.Central, Some(last_on) ->
+      say(
+        last_on,
+        "Más abajo está qué compró después el Ministerio de Salud para su red, y qué no ha comprado ninguno de los dos.",
+      )
     _, _ -> element.none()
   }
 }
@@ -367,17 +438,37 @@ pub fn medicine(
       fn(pair) { hospital_name(index, pair.0) },
       "Dónde la buscó la gente",
     ),
-    purchases(
-      model,
-      index,
-      "medicines/" <> medicine.id,
-      hospital_name(index, _),
-      newest: "Quién la compró hace poco",
-      due: "Dónde no se ha vuelto a comprar",
-      whose: "de esta medicina",
-      habit: bulletin.Holds,
-    ),
+    buyers(model, index, medicine),
   ]
+}
+
+fn buyers(model: Model, index: Index, medicine: Medicine) -> Element(Message) {
+  use entries <- parts.with_entries(model, "medicines/" <> medicine.id)
+  let name = hospital_name(index, _)
+  let late = list.filter(entries, fn(entry) { entry.late })
+  element.fragment([
+    html.section([a.class("hoja")], [
+      parts.stamp(parts.Official),
+      html.h2([], [html.text("Quién la compró hace poco")]),
+      case entries {
+        [] -> nothing(index, "de esta medicina")
+        _ -> parts.newest(entries, name, model.today)
+      },
+    ]),
+    case late {
+      [] -> element.none()
+      _ ->
+        doubt("Dónde no se ha vuelto a comprar", [
+          html.p([a.class("aclara")], [
+            html.text(
+              "Pasó el plazo de siempre y no consta otra compra, ni del Ministerio en el caso de sus hospitales. No quiere decir que falte: puede quedar en bodega o haber llegado por otra vía."
+              <> blind(index),
+            ),
+          ]),
+          parts.overdue(late, name, model.today),
+        ])
+    },
+  ])
 }
 
 fn people(

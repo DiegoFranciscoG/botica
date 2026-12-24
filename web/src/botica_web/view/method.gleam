@@ -2,6 +2,7 @@
 
 import botica_core/bulletin.{type Bin, type Index, type Model as Forecast}
 import botica_core/day
+import botica_web/route
 import botica_web/say
 import botica_web/state.{type Message, type Model as Page}
 import botica_web/view/parts
@@ -47,9 +48,33 @@ pub fn view(page: Page, index: Index) -> List(Element(Message)) {
       },
       stretch("botica mira cada cuánto se compra", [
         html.text(
-          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con tres compras o más se sabe cada cuánto repite y cuándo tocaría la siguiente. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que no ha vuelto a comprar. Si un hospital lleva seis meses sin contratos propios, o se le atrasa casi todo a la vez, no señalamos ninguna: lo que cambió es cómo compra.",
+          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con tres compras o más se sabe cada cuánto repite y cuándo tocaría la siguiente. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que no ha vuelto a comprar. Si un hospital lleva seis meses sin contratos propios de medicinas, o se le atrasa casi todo a la vez, no señalamos ninguna.",
         ),
       ]),
+      case index.central {
+        None -> element.none()
+        Some(buyer) ->
+          stretch("Lo que compra el Ministerio cuenta para sus hospitales", [
+            html.text(
+              "En los hospitales, distritos y zonas del Ministerio de Salud se mira también qué compró ",
+            ),
+            parts.link(route.Hospital(buyer), "", "la matriz"),
+            html.text(
+              ". Si compró una medicina después que el hospital, ya no sale como atrasada. El contrato dice cuánto se compró para toda la red y no cuánto le tocó a cada uno.",
+            ),
+          ])
+      },
+      case index.gaps {
+        [] -> element.none()
+        gaps ->
+          stretch("A la fuente le faltan meses", [
+            html.text(
+              "La copia pública de los contratos no trae ninguna orden de catálogo de "
+              <> say.months(gaps)
+              <> ". Los números de orden saltan de un mes al siguiente, o sea que se hicieron y no están. En vez de dar por hecho que un hospital no compró, el plazo empieza a contar cuando termina el último mes que falta.",
+            ),
+          ])
+      },
     ]),
     case index.model {
       Some(forecast) -> exam(forecast)
@@ -66,7 +91,7 @@ pub fn view(page: Page, index: Index) -> List(Element(Message)) {
           ]),
           html.li([], [
             html.text(
-              "Qué llegó por transferencia, donación o compra centralizada a nombre de otra entidad.",
+              "Qué llegó por transferencia o donación, y a qué hospital fue lo que compró el Ministerio.",
             ),
           ]),
           html.li([], [
@@ -133,7 +158,7 @@ fn reading(index: Index) -> Element(a) {
         html.ul([a.class("puntos")], [
           line(
             count("items"),
-            "renglones con código de medicina o sin código, de todas las entidades del Estado.",
+            "renglones con código de producto farmacéutico o sin código, de todas las entidades del Estado.",
           ),
           line(
             kept,
@@ -141,7 +166,15 @@ fn reading(index: Index) -> Element(a) {
           ),
           line(
             count("not_in_the_list"),
-            "los compró una entidad de salud y no están en la lista: insumos, servicios u otras medicinas.",
+            "son medicinas que compró una entidad de salud y no están en la lista oficial.",
+          ),
+          line(
+            count("unnamed"),
+            "dicen “medicamentos” y no de cuáles, ni en el renglón ni en el título del proceso.",
+          ),
+          line(
+            count("supplies") + count("not_a_medicine"),
+            "los compró una entidad de salud y no son medicinas: guantes, reactivos, útiles.",
           ),
           line(
             count("which_strength"),

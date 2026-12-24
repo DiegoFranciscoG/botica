@@ -256,6 +256,11 @@ pub fn newest(
         html.p([a.class("proceso")], [html.text(entry.process)]),
       ])
     })
+  folded(lines)
+}
+
+/// Las primeras a la vista y el resto detrás de un botón.
+fn folded(lines: List(Element(Message))) -> Element(Message) {
   let #(first, rest) = list.split(lines, at_a_glance)
   element.fragment([
     html.ul([a.class("compras oficiales")], first),
@@ -273,6 +278,35 @@ pub fn newest(
         ])
     },
   ])
+}
+
+/// Lo que compró la matriz después de la última compra del hospital, de lo más nuevo a lo más viejo.
+pub fn supplied(
+  entries: List(Entry),
+  name: fn(String) -> Element(Message),
+  today: Day,
+) -> Element(Message) {
+  list.filter_map(entries, fn(entry) {
+    use supply <- result.map(option.to_result(entry.central, Nil))
+    #(entry, supply)
+  })
+  |> list.sort(fn(x, y) { day.compare({ y.1 }.on, { x.1 }.on) })
+  |> list.map(fn(pair) {
+    let #(entry, supply) = pair
+    html.li([], [
+      name(entry.id),
+      html.p([], [
+        html.text(
+          bought(supply.units, supply.on, today)
+          <> " La última del hospital fue el "
+          <> day.to_spanish(entry.last_on)
+          <> ".",
+        ),
+      ]),
+      html.p([a.class("proceso")], [html.text(supply.process)]),
+    ])
+  })
+  |> folded
 }
 
 pub fn bought(units: Option(Int), on: Day, today: Day) -> String {

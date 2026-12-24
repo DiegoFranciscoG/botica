@@ -21,6 +21,10 @@ pub type Index {
     /// Última vez que se miró si la fuente traía algo nuevo.
     checked_on: Day,
     purchases_to: Option(Day),
+    /// Meses ("2025-04") en que la fuente no trae ninguna orden de catálogo.
+    gaps: List(String),
+    /// Quién compra para toda la red del Ministerio de Salud.
+    central: Option(String),
     horizon_days: Int,
     provinces: List(Province),
     hospitals: List(Hospital),
@@ -61,9 +65,14 @@ pub type Hospital {
     readings: List(Reading),
     late: Int,
     tracked: Int,
-    /// Su último contrato por cualquier producto farmacéutico, esté o no en la lista.
+    /// Su último contrato de medicinas, estén o no en la lista.
     last_on: Option(Day),
     habit: Habit,
+    /// Cuántas de las que compraba compró después el Ministerio.
+    covered: Int,
+    /// Contratos de medicinas del último año que no dicen de cuál, y la fecha del último.
+    unnamed: Int,
+    unnamed_on: Option(Day),
   )
 }
 
@@ -72,6 +81,8 @@ pub type Habit {
   Holds
   /// Hace más de seis meses que no firma ningún contrato de medicinas.
   Quiet
+  /// Tampoco firma contratos propios, pero se sabe qué compró el Ministerio para su red.
+  Central
   /// Más de la mitad de lo que compraba seguido se atrasó a la vez: `overdue` de `usual`.
   Changed(overdue: Int, usual: Int)
 }
@@ -154,7 +165,14 @@ pub type Entry {
     /// El contrato nombra la medicina y no su concentración. En el archivo de un hospital, `id` es
     /// entonces el de `generics`; en el de una medicina, el del hospital, como siempre.
     unclear: Bool,
+    /// Lo que compró el Ministerio de esta medicina después de la última compra del hospital.
+    central: Option(Supply),
   )
+}
+
+/// Una compra de la matriz para toda su red. No dice a qué hospital llegó.
+pub type Supply {
+  Supply(on: Day, units: Option(Int), process: String)
 }
 
 pub fn index_decoder() -> Decoder(Index) {
@@ -164,6 +182,12 @@ pub fn index_decoder() -> Decoder(Index) {
   use purchases_to <- decode.field(
     "purchases_to",
     decode.optional(day_decoder()),
+  )
+  use gaps <- decode.optional_field("gaps", [], decode.list(decode.string))
+  use central <- decode.optional_field(
+    "central",
+    None,
+    decode.optional(decode.at(["hospital"], decode.string)),
   )
   use horizon_days <- decode.field("horizon_days", decode.int)
   use provinces <- decode.field("provinces", decode.list(province_decoder()))
@@ -187,6 +211,8 @@ pub fn index_decoder() -> Decoder(Index) {
     generated_on:,
     checked_on:,
     purchases_to:,
+    gaps:,
+    central:,
     horizon_days:,
     provinces:,
     hospitals:,
@@ -274,25 +300,34 @@ fn hospital_decoder() -> Decoder(Hospital) {
   use habit <- decode.optional_field("habit", "holds", decode.string)
   use overdue <- decode.optional_field("overdue", 0, decode.int)
   use usual <- decode.optional_field("usual", 0, decode.int)
-  decode.success(
-    Hospital(
-      id:,
-      name:,
-      city:,
-      province:,
-      network:,
-      source:,
-      readings:,
-      late:,
-      tracked:,
-      last_on:,
-      habit: case habit {
-        "quiet" -> Quiet
-        "changed" -> Changed(overdue:, usual:)
-        _ -> Holds
-      },
-    ),
+  use covered <- decode.optional_field("covered", 0, decode.int)
+  use unnamed <- decode.optional_field("unnamed", 0, decode.int)
+  use unnamed_on <- decode.optional_field(
+    "unnamed_on",
+    None,
+    decode.optional(day_decoder()),
   )
+  decode.success(Hospital(
+    id:,
+    name:,
+    city:,
+    province:,
+    network:,
+    source:,
+    readings:,
+    late:,
+    tracked:,
+    last_on:,
+    habit: case habit {
+      "quiet" -> Quiet
+      "central" -> Central
+      "changed" -> Changed(overdue:, usual:)
+      _ -> Holds
+    },
+    covered:,
+    unnamed:,
+    unnamed_on:,
+  ))
 }
 
 fn reading_decoder() -> Decoder(Reading) {
@@ -374,6 +409,11 @@ pub fn entries_decoder() -> Decoder(List(Entry)) {
     use late <- decode.field("late", decode.bool)
     use risk <- decode.field("risk", decode.optional(decode.int))
     use unclear <- decode.optional_field("unclear", False, decode.bool)
+    use central <- decode.optional_field(
+      "central",
+      None,
+      decode.optional(supply_decoder()),
+    )
     decode.success(Entry(
       id:,
       last_on:,
@@ -385,8 +425,16 @@ pub fn entries_decoder() -> Decoder(List(Entry)) {
       late:,
       risk:,
       unclear:,
+      central:,
     ))
   })
+}
+
+fn supply_decoder() -> Decoder(Supply) {
+  use on <- decode.field("on", day_decoder())
+  use units <- decode.field("units", decode.optional(decode.int))
+  use process <- decode.field("process", decode.string)
+  decode.success(Supply(on:, units:, process:))
 }
 
 pub fn find_hospital(index: Index, id: String) -> Result(Hospital, Nil) {

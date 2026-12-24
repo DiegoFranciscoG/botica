@@ -32,6 +32,8 @@ pub type Evidence {
     /// En alguna de esas visitas sí le dieron una parte.
     partly: Bool,
     purchase: Option(Purchase),
+    /// La compra del Ministerio para su red, si es más nueva que la del hospital.
+    central: Option(Purchase),
     /// Último abastecimiento publicado del hospital: porcentaje y mes, ya en palabras.
     official: Option(#(Int, String)),
   )
@@ -48,7 +50,7 @@ pub type Purchase {
   )
 }
 
-pub const no_evidence = Evidence([], False, None, None)
+pub const no_evidence = Evidence([], False, None, None, None)
 
 pub const answer_days = 10
 
@@ -64,10 +66,12 @@ pub fn paragraphs(letter: Letter) -> List(String) {
     [] -> []
     sentences -> [string.join(sentences, " ")]
   }
-  let last = case letter.evidence.purchase {
-    Some(_) ->
+  let last = case letter.evidence.central, letter.evidence.purchase {
+    Some(_), _ ->
+      "3. Cuántas unidades de la compra del Ministerio se asignaron a este hospital y en qué fecha llegaron."
+    None, Some(_) ->
       "3. Si llegó lo comprado en ese proceso, cuánto y en qué fecha, y el estado de la siguiente compra."
-    None ->
+    None, None ->
       "3. El número de proceso de la última compra y el estado de la siguiente."
   }
   let opening = [
@@ -117,17 +121,14 @@ fn background(evidence: Evidence) -> List(String) {
     None -> []
     Some(p) -> [
       "La última compra que consta en los datos abiertos del SERCOP es el proceso "
-      <> p.process
-      <> ", del "
-      <> day.to_spanish(p.bought_on)
-      <> case p.units {
-        Some(units) -> ", por " <> units <> " unidades."
-        None -> ". No detalla la cantidad."
-      }
-      <> case p.unclear {
-        True -> " Tampoco se sabe la concentración: solo consta el nombre."
-        False -> ""
-      },
+      <> cited(p),
+    ]
+  }
+  let central = case evidence.central {
+    None -> []
+    Some(p) -> [
+      "El Ministerio de Salud Pública compró esta medicina con el proceso "
+      <> cited(p),
     ]
   }
   let official = case evidence.official {
@@ -140,7 +141,21 @@ fn background(evidence: Evidence) -> List(String) {
       <> ".",
     ]
   }
-  list.flatten([visits, purchase, official])
+  list.flatten([visits, purchase, central, official])
+}
+
+fn cited(p: Purchase) -> String {
+  p.process
+  <> ", del "
+  <> day.to_spanish(p.bought_on)
+  <> case p.units {
+    Some(units) -> ", por " <> units <> " unidades."
+    None -> ". No detalla la cantidad."
+  }
+  <> case p.unclear {
+    True -> " Tampoco se sabe la concentración: solo consta el nombre."
+    False -> ""
+  }
 }
 
 fn join(parts: List(String)) -> String {

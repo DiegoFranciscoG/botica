@@ -46,6 +46,7 @@ pub fn it_says_what_is_already_known_test() {
         Some("1.200"),
         False,
       )),
+      central: None,
       official: Some(#(44, "diciembre de 2025")),
     )
   let write = fn(evidence) {
@@ -73,6 +74,17 @@ pub fn it_says_what_is_already_known_test() {
     known,
     "del 24 de diciembre de 2026. No detalla la cantidad. Tampoco se sabe la concentración: solo consta el nombre.",
   )
+
+  // Si después compró el Ministerio, la pregunta es a dónde fue esa compra.
+  let supply = Purchase("CE-9", date(), Some("90.000"), False)
+  let paragraphs = write(Evidence(..evidence, central: Some(supply)))
+  let assert [_, _, known, ..] = paragraphs
+  assert string.contains(
+    known,
+    "El Ministerio de Salud Pública compró esta medicina con el proceso CE-9, del 24 de diciembre de 2026, por 90.000 unidades.",
+  )
+  assert list.any(paragraphs, string.contains(_, "se asignaron a este hospital"))
+  assert !list.any(paragraphs, string.contains(_, "en ese proceso"))
 
   let some = Evidence(..letter.no_evidence, visits: [date()], partly: True)
   let assert [_, _, known, ..] = write(some)

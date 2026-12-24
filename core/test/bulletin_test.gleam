@@ -1,4 +1,4 @@
-import botica_core/bulletin.{Entry, Medicine}
+import botica_core/bulletin.{Entry, Medicine, Supply}
 import botica_core/day
 import gleam/dict
 import gleam/json
@@ -36,9 +36,19 @@ pub fn entries_test() {
         True,
         Some(62),
         False,
+        None,
       ),
-      Entry("b", on, None, "SIE-2", 2, None, None, False, None, True),
+      Entry("b", on, None, "SIE-2", 2, None, None, False, None, True, None),
     ])
+}
+
+pub fn what_the_ministry_bought_test() {
+  let assert Ok(on) = day.parse("2026-02-12")
+  let text =
+    "[{\"id\":\"a\",\"last_on\":\"2025-01-31\",\"units\":900,\"process\":\"CE-1\",\"purchases\":4,\"every_days\":90,\"due_on\":null,\"late\":false,\"risk\":null,\"unclear\":false,
+      \"central\":{\"on\":\"2026-02-12\",\"units\":1200000,\"process\":\"CE-9\",\"medicine\":\"a\"}}]"
+  let assert Ok([entry]) = json.parse(text, bulletin.entries_decoder())
+  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9"))
 }
 
 pub fn broken_entries_test() {

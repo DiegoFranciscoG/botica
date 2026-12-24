@@ -9,6 +9,7 @@ import botica_web/browser
 import botica_web/picker.{type Choice, type Picker, Choice}
 import botica_web/route.{type Route}
 import botica_web/say
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/http/response.{type Response}
@@ -438,26 +439,43 @@ fn remember(model: Model, tally: Tally) -> Model {
 
 /// Trae las compras de la página abierta. El boletín dice cuántas hay: si son cero, no se pide nada.
 fn load_entries(model: Model) -> #(Model, Effect(Message)) {
-  let wanted = case model.index, model.route {
-    Loaded(index), route.Hospital(id) ->
-      bulletin.find_hospital(index, id)
-      |> result.map(fn(h) { #("hospitals/" <> id, h.tracked) })
-    Loaded(index), route.Medicine(id) ->
-      bulletin.find_medicine(index, id)
-      |> result.map(fn(m) { #("medicines/" <> id, m.tracked) })
-    // La carta cita la última compra del hospital elegido.
-    Loaded(index), route.Ask(..) ->
-      bulletin.find_hospital(index, model.ask.hospital.id)
-      |> result.map(fn(h) { #("hospitals/" <> h.id, h.tracked) })
-    _, _ -> Error(Nil)
+  let hospital = fn(index, id) {
+    bulletin.find_hospital(index, id)
+    |> result.map(fn(h) { #("hospitals/" <> id, h.tracked) })
   }
+  let medicine = fn(index, id) {
+    bulletin.find_medicine(index, id)
+    |> result.map(fn(m) { #("medicines/" <> id, m.tracked) })
+  }
+  let wanted = case model.index, model.route {
+    Loaded(index), route.Hospital(id) -> [hospital(index, id)]
+    Loaded(index), route.Medicine(id) -> [medicine(index, id)]
+    // La carta cita la última compra del hospital elegido y la del Ministerio, si es de su red.
+    Loaded(index), route.Ask(..) -> [
+      hospital(index, model.ask.hospital.id),
+      medicine(index, model.ask.medicine.id),
+    ]
+    _, _ -> []
+  }
+  use #(model, sent), #(file, tracked) <- list.fold(result.values(wanted), #(
+    model,
+    effect.none(),
+  ))
+  let #(model, next) = load_file(model, file, tracked)
+  #(model, effect.batch([sent, next]))
+}
+
+fn load_file(
+  model: Model,
+  file: String,
+  tracked: Int,
+) -> #(Model, Effect(Message)) {
   let put = fn(file, load) {
     Model(..model, entries: dict.insert(model.entries, file, load))
   }
-  case wanted {
-    Error(_) -> #(model, effect.none())
-    Ok(#(file, 0)) -> #(put(file, Loaded([])), effect.none())
-    Ok(#(file, _)) ->
+  case tracked {
+    0 -> #(put(file, Loaded([])), effect.none())
+    _ ->
       case dict.get(model.entries, file) {
         Ok(Loaded(_)) | Ok(Loading) -> #(model, effect.none())
         _ -> #(
@@ -618,17 +636,23 @@ pub fn evidence(model: Model) -> letter.Evidence {
     Ok(Loaded(entries)) ->
       list.filter(entries, fn(e) { e.id == medicine || e.id == generic })
       |> list.max(fn(x, y) { day.compare(x.last_on, y.last_on) })
-      |> result.map(fn(e) {
-        letter.Purchase(
-          process: e.process,
-          bought_on: e.last_on,
-          units: option.map(e.units, say.thousands),
-          unclear: e.unclear,
-        )
-      })
+      |> result.map(cite)
       |> option.from_result
     _ -> None
   }
+  let central =
+    central_purchase(model, hospital, medicine)
+    |> option.from_result
+    |> option.then(fn(bought) {
+      let newer = case purchase {
+        Some(own) -> day.compare(bought.bought_on, own.bought_on) == order.Gt
+        None -> True
+      }
+      case newer {
+        True -> Some(bought)
+        False -> None
+      }
+    })
   let official = case model.index {
     Loaded(index) ->
       bulletin.find_hospital(index, hospital)
@@ -641,7 +665,41 @@ pub fn evidence(model: Model) -> letter.Evidence {
     visits: list.map(visits, fn(r) { r.visited_on }) |> list.sort(day.compare),
     partly: list.any(visits, fn(r) { r.outcome == report.Partial }),
     purchase:,
+    central:,
     official:,
+  )
+}
+
+/// La última compra del Ministerio de esa medicina, si el hospital es de su red.
+fn central_purchase(
+  model: Model,
+  hospital: String,
+  medicine: String,
+) -> Result(letter.Purchase, Nil) {
+  use index <- result.try(case model.index {
+    Loaded(index) -> Ok(index)
+    _ -> Error(Nil)
+  })
+  use place <- result.try(bulletin.find_hospital(index, hospital))
+  use buyer <- result.try(option.to_result(index.central, Nil))
+  use <- bool.guard(place.network != "MSP" || place.id == buyer, Error(Nil))
+  use entries <- result.try(
+    case dict.get(model.entries, "medicines/" <> medicine) {
+      Ok(Loaded(entries)) -> Ok(entries)
+      _ -> Error(Nil)
+    },
+  )
+  list.filter(entries, fn(e) { e.id == buyer })
+  |> list.max(fn(x, y) { day.compare(x.last_on, y.last_on) })
+  |> result.map(cite)
+}
+
+fn cite(e: bulletin.Entry) -> letter.Purchase {
+  letter.Purchase(
+    process: e.process,
+    bought_on: e.last_on,
+    units: option.map(e.units, say.thousands),
+    unclear: e.unclear,
   )
 }
 

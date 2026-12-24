@@ -47,6 +47,20 @@ pub fn month(text: String) -> String {
   }
 }
 
+/// ["2024-07", "2025-01", "2025-04"] → "julio de 2024; enero y abril de 2025"
+pub fn months(list: List(String)) -> String {
+  list.chunk(list, string.slice(_, 0, 4))
+  |> list.map(fn(year) {
+    let names =
+      list.filter_map(year, fn(text) {
+        string.slice(text, 5, 2) |> int.parse |> result.map(day.month_name)
+      })
+    let of_year = list.first(year) |> result.unwrap("") |> string.slice(0, 4)
+    join(names) <> " de " <> of_year
+  })
+  |> string.join("; ")
+}
+
 /// "2025-12" → "dic 2025"
 pub fn short_month(text: String) -> String {
   day.parse(text <> "-01")
