@@ -76,6 +76,8 @@ erDiagram
         date purchases_to "vacía en el base"
         json reading "renglones leídos y descartados"
         json files "huella de cada archivo leído"
+        json gaps "meses que le faltan a la fuente"
+        json central "quién compra para la red del Ministerio"
         int horizon_days "90"
     }
     PROVINCE {
@@ -92,10 +94,13 @@ erDiagram
         string network "MSP, IESS o vacío si llegó con sus contratos"
         int tracked "parejas con compras"
         int late "compras atrasadas que se muestran"
-        date last_on "último contrato de cualquier medicina"
-        string habit "holds, quiet o changed"
+        date last_on "último contrato de medicinas"
+        string habit "holds, central, quiet o changed"
         int usual "medicinas que compraba seguido"
         int overdue "de esas, cuántas pasaron su plazo"
+        int covered "cuántas compró después el Ministerio"
+        int unnamed "contratos del último año que no dicen la medicina"
+        date unnamed_on "el último de esos"
     }
     MEDICINE_ITEM {
         string id PK
@@ -118,6 +123,7 @@ erDiagram
         bool late
         int risk "de cada 100; vacío si no pasó el examen"
         bool unclear "el contrato no dice la concentración"
+        json central "compra posterior del Ministerio: fecha, unidades y proceso"
     }
     BOUGHT {
         string hospital FK
@@ -146,10 +152,11 @@ erDiagram
 | `index.json` | Provincias, hospitales, medicinas, fuentes y resultado del examen |
 | `hospitals/<id>.json` | Compras de ese hospital, de la más preocupante a la menos |
 | `medicines/<id>.json` | Las mismas compras, vistas desde la medicina |
+| `unplaced.json` | Lo más repetido entre lo que no se pudo ubicar, por motivo. Sirve para mejorar el lector |
 
 ### De los contratos a "no la ha vuelto a comprar"
 
-1. Se leen los procesos adjudicados de entidades de salud. Lo que no tiene fecha posible, cantidad o medicina reconocible se descarta y se cuenta.
+1. Se leen los procesos adjudicados de entidades de salud. La medicina se busca, en este orden, en el código oficial, en la descripción del renglón y, si el renglón solo dice "medicamentos", en la descripción del proceso. Los insumos (código 3529) y lo que no es medicina se apartan. Lo que no tiene fecha posible, cantidad o medicina reconocible se descarta y se cuenta.
 2. Las compras de la misma medicina en el mismo hospital separadas por menos de 30 días son una sola.
 3. Cada cuánto compra un hospital se calcula con sus propios intervalos y, si tiene pocos, con los de los demás hospitales para esa medicina.
 4. Al cierre de cada trimestre se anota qué parejas ya debían comprar y si lo hicieron en los 90 días siguientes. Las columnas usan solo lo que se sabía ese día.
@@ -160,13 +167,24 @@ erDiagram
 Una pareja sin compras en 900 días sale de las listas: lo más probable es que ese hospital ya no compre
 esa medicina por contrato propio.
 
+A la fuente le faltan meses enteros de órdenes de catálogo. Un mes se da por faltante si tiene menos de la
+vigésima parte de las órdenes que tienen los de alrededor y esos pasan de 500. El plazo de cada medicina
+corre desde su última compra o desde el fin del último mes faltante, lo que sea más tarde.
+
+En los hospitales, distritos y zonas del Ministerio de Salud (`network` = `MSP`) se cruza además lo que
+compró la matriz, RUC 1760001120001. Si compró la misma medicina después que el hospital, no cuenta como
+atrasada y se muestra esa compra. El contrato no dice a qué hospital llegó, y la página tampoco lo afirma.
+
 Tampoco se dice que a un hospital le tocaba comprar en tres casos:
 
 | Caso | Cómo se reconoce | Qué se muestra |
 |---|---|---|
-| Dejó de comprar por su cuenta (`quiet`) | Ningún contrato de ningún producto farmacéutico en 180 días | Desde cuándo no tiene contratos propios |
+| Dejó de comprar por su cuenta (`quiet`) | Ningún contrato de medicinas en 180 días, y no es de la red del Ministerio | Desde cuándo no tiene contratos propios |
 | Cambió su forma de comprar (`changed`) | Al menos 10 medicinas de compra repetida y más de la mitad atrasadas | Cuántas de cuántas, sin nombrarlas |
 | Compró la misma medicina sin decir la concentración | Un contrato más nuevo que da solo el nombre | Esa compra, con el nombre a secas |
+
+Un hospital del Ministerio sin contratos propios (`central`) sí conserva su lista, porque se sabe qué compró
+la matriz.
 
 En las subastas la cantidad "1" suele ser el lote completo. Ahí la página dice "sin cantidad detallada".
 Los 180 días, las 10 medicinas y la mitad son decisiones del proyecto, no reglas del SERCOP.

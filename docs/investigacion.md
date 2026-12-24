@@ -9,7 +9,7 @@ Fuentes consultadas el 24 de diciembre de 2026. La última columna dice qué se 
 | [Lupa Media, abastecimiento por provincia](https://lupa.com.ec/explicativos/noboa-medicos-abastecimiento-medicinas/) | 23 sep 2026 | Porcentaje de medicinas vitales y esenciales de las 24 provincias, corte de junio de 2026, de un informe interno del Ministerio de Salud Pública (MSP). Promedio nacional: 40,1 % de las esenciales y 44,4 % de las vitales. |
 | [Primicias, 22 hospitales](https://www.primicias.ec/sociedad/crisis-salud-hospitales-ministerio-desabastecimiento-emergencia-medicamentos-115190/) | 3 feb 2026 | Abastecimiento por hospital en septiembre y diciembre de 2025, de la Dirección Nacional de Abastecimiento del MSP. |
 | [Primicias, cajas en stock](https://www.primicias.ec/sociedad/ecuador-hospitales-ministerio-salud-abastecimiento-medicamentos-insumos-108158/) | 29 oct 2025 | 822 cajas de paracetamol de 500 mg al 31 de agosto de 2025, con una necesidad de 4,3 millones. |
-| [Primicias, compra centralizada](https://www.primicias.ec/sociedad/ecuador-ministerio-salud-iess-compra-centralizada-medicamentos-intentos-fallidos-114499/) | 23 ene 2026 | El Decreto 289 creó la adquisición por abastecimiento centralizado, solo para la red pública de salud. Explica por qué un hospital puede dejar de tener contratos propios. |
+| [Primicias, compra centralizada](https://www.primicias.ec/sociedad/ecuador-ministerio-salud-iess-compra-centralizada-medicamentos-intentos-fallidos-114499/) | 23 ene 2026 | El Decreto 289 creó la adquisición por abastecimiento centralizado, solo para la red pública de salud. Contexto para buscar las compras de la matriz. Los contratos no dicen por qué un hospital dejó de comprar, y la página tampoco lo afirma. |
 | [Ministerio de Salud, Hospital Vicente Corral Moscoso](https://www.salud.gob.ec/gobierno-nacional-fortalece-el-abastecimiento-de-medicamentos-en-el-hospital-vicente-corral-moscoso-de-cuenca/) | 8 ene 2026 | Ese hospital recibió 236.446 unidades por la compra centralizada que dispuso el Decreto 108. |
 | [Ecuador Chequea, informes del MSP](https://ecuadorchequea.com/informes-msp-desabastecimiento-medicinas-contratos-sin-financiamiento/) | 23 feb 2026 | Hospitales de Alausí y Loja en diciembre de 2025, y el promedio nacional de 54,3 %. |
 | [Edición Médica, Observatorio Nacional de Enfermedades Catastróficas](https://www.edicionmedica.ec/secciones/salud-publica/cdh-asegura-que-cuatro-de-cada-diez-medicamentos-planificados-no-estan-disponibles-para-los-pacientes-105262) | 21 ago 2026 | Contexto: el abastecimiento de la red pública pasó de 71 % a 59 % entre enero de 2025 y mayo de 2026. |
@@ -40,7 +40,24 @@ Lo que enseñaron las órdenes reales y no dice la documentación:
 - Su código de medicina viene en `additionalClassifications`, con un punto: `35260.367686`.
 - Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, se muestra con el nombre a secas y no entra en los plazos.
 - Una misma entidad cambia de nombre con los años. Lo que no cambia es su RUC.
+- Desde 2024 muchas subastas anotan el renglón con el nombre del grupo, "Medicamentos para usos terapéuticos o profilácticos", y no con la medicina. En una muestra al azar de 20 lotes de 2025 eran 5. El nombre queda, si acaso, en la descripción del proceso.
+- Los códigos que empiezan por 3529 son insumos y no medicinas, aunque el clasificador los ponga junto a ellas.
+- En Latacunga y en Ambato hay dos hospitales generales, uno del Ministerio y otro del IESS. El RUC los separa: [0560005770001](https://salud.gob.ec/wp-content/uploads/2020/10/INFORME-FINAL-HOSPITAL-LATACUNGA.pdf) es el del Ministerio en Latacunga; [0560012550001](https://iess.gob.ec/documents/10162/25833327/INFORME+RENDICION+DE+CUENTAS+UNIDADES+MEDICAS+HOSPITAL+GENERAL+LATACUNGA) y [1865020860001](https://iess.gob.ec/documents/10162/22356701/INFORME+DE+RENDICION+DE+CUENTAS+HOSPITAL+GENERAL+AMBATO) son los del IESS.
 - En esas órdenes, desde 2022 casi ningún hospital repite la compra de insulina por catálogo. "No consta otra compra" puede querer decir que ahora compra por otra vía.
+
+### Los meses que faltan
+
+La copia del registro no trae **ninguna** orden de catálogo de julio de 2024, de enero, abril, mayo, julio,
+octubre y diciembre de 2025, ni de enero de 2026. Se comprobó de tres formas:
+
+- Los números de orden saltan. Marzo de 2025 termina cerca de la 2.815.651 y junio empieza cerca de la
+  2.861.775: hay unas 46.000 órdenes de por medio.
+- [Otra descarga](https://github.com/Sacost586swag/verificador-descripciones-ia) del archivo de 2025, hecha el
+  5 de diciembre de 2026, tampoco tiene órdenes de esos seis meses.
+- La [extracción de insulina](https://github.com/andresalmeida/a-medias-no-cuenta), que salió de la API del
+  SERCOP y no del registro, sí tiene órdenes de julio de 2024.
+
+Solo faltan las órdenes de catálogo: subastas sí hay en los ocho meses.
 
 ## Hospitales
 
@@ -101,4 +118,14 @@ Lo que no se pudo comprobar en una fuente oficial. Conviene revisarlo antes de u
 - Siete órdenes de insulina glargina de la página, de siete hospitales, coinciden en número de proceso y fecha
   con [otra extracción](https://github.com/andresalmeida/a-medias-no-cuenta) de los mismos datos abiertos. El
   buscador del SERCOP no respondió, así que ninguna se comparó con el contrato firmado.
-- Falta ver con todos los contratos cuántos hospitales dejaron de comprar por su cuenta.
+- Con la segunda lectura, 26 de 272 entidades conservaban la lista de lo que no han vuelto a comprar: 114 no
+  tenían contratos en seis meses y 115 se atrasaban en más de la mitad. Aplicando a esa misma lectura los
+  meses faltantes y el cruce con el Ministerio, son 102. En el Hospital Vicente Corral Moscoso, de 105 medicinas
+  atrasadas quedan 4; de las que compraba, 146 las compró después el Ministerio.
+- Se revisaron a mano las 4 de ese hospital, las 4 del Homero Castanier Crespo y las que salen en los dos
+  hospitales de especialidades del IESS con más contratos: en ninguna consta una compra posterior de la misma
+  presentación.
+- El lector nuevo se probó con 5.783 órdenes de catálogo de insulina, sin perder ninguna, y con el título real de 176
+  subastas: encuentra la medicina en 97. Las otras 79 no la dicen o compran otra cosa, como bombas de insulina.
+- Falta leer todos los contratos con el lector nuevo. Ahí se verá cuántas subastas de 2024 en adelante dicen
+  la medicina en la descripción del proceso.

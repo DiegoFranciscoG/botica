@@ -29,7 +29,7 @@ from .names import (
 from .ocds import Purchase, Reading, read
 from .series import DUE_RATIO, FEATURES, HORIZON, LOOKBACK_DAYS, Panel, Series, quarter_cuts, stack
 
-VERSION = 3
+VERSION = 4
 # Con menos compras no se puede saber cada cuánto repite.
 MIN_PURCHASES = 3
 # Sin ningún contrato de medicinas en estos días, su costumbre de antes ya no dice qué le toca.
