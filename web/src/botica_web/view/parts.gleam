@@ -302,6 +302,10 @@ pub fn supplied(
             bulletin.Ministry -> ""
             bulletin.Company -> " Lo compró AIL E.P."
           }
+          <> case entry.unclear || supply.medicine == entry.id {
+            True -> ""
+            False -> " El contrato no dice la concentración."
+          }
           <> " La última del hospital fue el "
           <> day.to_spanish(entry.last_on)
           <> ".",

@@ -173,7 +173,14 @@ pub type Entry {
 
 /// Una compra para toda la red del Ministerio. No dice a qué hospital llegó.
 pub type Supply {
-  Supply(on: Day, units: Option(Int), process: String, by: Buyer)
+  Supply(
+    on: Day,
+    units: Option(Int),
+    process: String,
+    /// El de `generics` si el contrato no dice la concentración.
+    medicine: String,
+    by: Buyer,
+  )
 }
 
 pub type Buyer {
@@ -452,12 +459,13 @@ fn supply_decoder() -> Decoder(Supply) {
   use on <- decode.field("on", day_decoder())
   use units <- decode.field("units", decode.optional(decode.int))
   use process <- decode.field("process", decode.string)
+  use medicine <- decode.field("medicine", decode.string)
   use company <- decode.optional_field("company", False, decode.bool)
   let by = case company {
     True -> Company
     False -> Ministry
   }
-  decode.success(Supply(on:, units:, process:, by:))
+  decode.success(Supply(on:, units:, process:, medicine:, by:))
 }
 
 pub fn find_hospital(index: Index, id: String) -> Result(Hospital, Nil) {

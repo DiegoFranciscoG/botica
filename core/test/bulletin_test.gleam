@@ -49,7 +49,8 @@ pub fn what_the_ministry_bought_test() {
     "[{\"id\":\"a\",\"last_on\":\"2025-01-31\",\"units\":900,\"process\":\"CE-1\",\"purchases\":4,\"every_days\":90,\"due_on\":null,\"late\":false,\"risk\":null,\"unclear\":false,
       \"central\":{\"on\":\"2026-02-12\",\"units\":1200000,\"process\":\"CE-9\",\"medicine\":\"a\"}}]"
   let assert Ok([entry]) = json.parse(text, bulletin.entries_decoder())
-  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9", Ministry))
+  assert entry.central
+    == Some(Supply(on, Some(1_200_000), "CE-9", "a", Ministry))
   let text =
     string.replace(
       text,
@@ -57,7 +58,8 @@ pub fn what_the_ministry_bought_test() {
       "\"medicine\":\"a\",\"company\":true",
     )
   let assert Ok([entry]) = json.parse(text, bulletin.entries_decoder())
-  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9", Company))
+  assert entry.central
+    == Some(Supply(on, Some(1_200_000), "CE-9", "a", Company))
 }
 
 pub fn broken_entries_test() {

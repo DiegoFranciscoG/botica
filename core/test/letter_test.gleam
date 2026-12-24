@@ -33,6 +33,11 @@ pub fn blanks_to_fill_by_hand_test() {
   let empty =
     Letter("", "", "Losartán 50 mg", " ", "", "", date(), letter.no_evidence)
   assert string.contains(letter.to_text(empty), "Yo, ______")
+  assert string.contains(letter.to_text(empty), "Gerencia del ______")
+  // Una dirección distrital no tiene gerencia, y "Gerencia del Dirección" no es español.
+  let office =
+    letter.to_text(Letter(..empty, hospital: "Dirección Distrital 01D01"))
+  assert string.contains(office, "\n\nDirección Distrital 01D01\n\n")
   assert letter.answer_by(empty) == day.add(date(), 10)
 }
 

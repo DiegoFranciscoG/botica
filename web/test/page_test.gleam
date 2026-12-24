@@ -252,6 +252,7 @@ pub fn what_the_ministry_bought_is_shown_apart_test() {
       day.add(today(), -40),
       Some(1_200_000),
       "CE-MATRIZ-9",
+      losartan,
       bulletin.Ministry,
     )
   let real =
@@ -323,7 +324,13 @@ pub fn what_the_ministry_bought_is_shown_apart_test() {
 
 pub fn the_supply_company_is_named_test() {
   let bought =
-    Supply(day.add(today(), -40), Some(300), "CE-AIL-9", bulletin.Company)
+    Supply(
+      day.add(today(), -40),
+      Some(300),
+      "CE-AIL-9",
+      "losartan",
+      bulletin.Company,
+    )
   let real =
     with_purchases(fn(index) {
       let assert [invented, ..rest] = index.hospitals
@@ -344,7 +351,11 @@ pub fn the_supply_company_is_named_test() {
     open_real("/hospital/prueba", real)
     |> simulate.message(EntriesArrived("hospitals/prueba", Ok(list)))
   assert says(page, "por su matriz o por la empresa pública AIL E.P.")
-  assert says(page, "Lo compró AIL E.P.")
+  // El contrato de AIL E.P. dice "Losartán" y nada más.
+  assert says(page, "Lo compró AIL E.P. El contrato no dice la concentración.")
+  let buyer = simulate.message(page, HashChanged("/hospital/ail"))
+  assert says(buyer, "Compra para toda la red del Ministerio de Salud")
+  assert !says(buyer, "Anotar mi visita")
   assert says(
     simulate.message(page, HashChanged("/como-sabemos")),
     "para abastecer a esa red",

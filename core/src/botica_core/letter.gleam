@@ -82,7 +82,7 @@ pub fn paragraphs(letter: Letter) -> List(String) {
   }
   let opening = [
     or_blank(letter.city, 14) <> ", " <> day.to_spanish(letter.date),
-    "Gerencia del " <> or_blank(letter.hospital, 30),
+    addressee(letter.hospital),
     "Yo, "
       <> or_blank(letter.name, 30)
       <> ", con cédula "
@@ -178,6 +178,18 @@ fn join(parts: List(String)) -> String {
 
 pub fn to_text(letter: Letter) -> String {
   string.join(paragraphs(letter), "\n\n")
+}
+
+/// "Gerencia del Hospital…", pero "Dirección Distrital…" a secas: ya nombra a quien responde.
+fn addressee(place: String) -> String {
+  let has_manager =
+    list.any(["", "Hospital", "Centro", "Instituto", "Puesto"], fn(kind) {
+      list.first(string.split(string.trim(place), " ")) == Ok(kind)
+    })
+  case has_manager {
+    True -> "Gerencia del " <> or_blank(place, 30)
+    False -> place
+  }
 }
 
 fn or_blank(text: String, width: Int) -> String {

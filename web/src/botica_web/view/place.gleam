@@ -138,6 +138,8 @@ pub fn hospital(
   hospital: Hospital,
 ) -> List(Element(Message)) {
   let reading = list.last(hospital.readings)
+  let buyer =
+    Some(hospital.id) == index.central || Some(hospital.id) == index.company
   [
     html.section([a.class("ficha")], [
       case hospital.readings {
@@ -152,15 +154,24 @@ pub fn hospital(
       },
       html.div([a.class("ficha-texto")], [
         html.p([a.class("migas")], [
-          html.text(network(hospital) <> " · "),
+          html.text(network(hospital)),
           case bulletin.find_province(index, hospital.province) {
             Ok(province) ->
-              parts.link(route.Province(province.id), "", province.name)
+              element.fragment([
+                html.text(" · "),
+                parts.link(route.Province(province.id), "", province.name),
+              ])
             Error(_) -> element.none()
           },
         ]),
         parts.heading([html.text(hospital.name)]),
         case reading {
+          _ if buyer ->
+            html.p([], [
+              html.text(
+                "Compra para toda la red del Ministerio de Salud y no atiende pacientes. Para anotar una visita o pedir explicaciones, busca tu hospital.",
+              ),
+            ])
           Ok(reading) ->
             element.fragment([
               html.dl([a.class("cifras")], [
@@ -183,21 +194,25 @@ pub fn hospital(
               ),
             ])
         },
-        html.p([a.class("acciones")], [
-          parts.link(
-            route.Tell(hospital.id, ""),
-            "placa llena",
-            case model.api {
-              "" -> "Anotar mi visita"
-              _ -> "Contar cómo me fue aquí"
-            },
-          ),
-          parts.link(
-            route.Ask(hospital.id, ""),
-            "placa",
-            "Pedir explicaciones por escrito",
-          ),
-        ]),
+        case buyer {
+          True -> element.none()
+          False ->
+            html.p([a.class("acciones")], [
+              parts.link(
+                route.Tell(hospital.id, ""),
+                "placa llena",
+                case model.api {
+                  "" -> "Anotar mi visita"
+                  _ -> "Contar cómo me fue aquí"
+                },
+              ),
+              parts.link(
+                route.Ask(hospital.id, ""),
+                "placa",
+                "Pedir explicaciones por escrito",
+              ),
+            ])
+        },
       ]),
     ]),
     people(
