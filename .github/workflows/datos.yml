@@ -1,0 +1,79 @@
+name: Boletín con compras reales
+
+# Descarga los contratos públicos, arma el boletín y mide el cálculo con datos reales. El resultado
+# queda en el resumen y como archivo adjunto. Solo llega a la página si se marca "publicar".
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: Primer año
+        default: "2018"
+        type: string
+      hasta:
+        description: Último año
+        default: "2026"
+        type: string
+      publicar:
+        description: Usar este boletín en la página
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boletin
+  cancel-in-progress: false
+
+jobs:
+  armar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: forecast/pyproject.toml
+      - run: pip install -e forecast
+      - name: Descargar
+        env:
+          DESDE: ${{ inputs.desde }}
+          HASTA: ${{ inputs.hasta }}
+        run: |
+          [[ "$DESDE" =~ ^20[0-9]{2}$ && "$HASTA" =~ ^20[0-9]{2}$ ]]
+          botica-forecast download --years "$DESDE..$HASTA"
+      - name: Armar el boletín
+        run: |
+          set -o pipefail
+          botica-forecast build --target boletin | tee resumen.txt
+          { echo '```'; cat resumen.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          tar -czf boletin.tar.gz -C boletin .
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: boletin
+          path: boletin.tar.gz
+
+  guardar:
+    if: inputs.publicar
+    needs: armar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: boletin
+      - name: Guardarlo como publicación y rehacer la página
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view boletin --repo "$REPO" > /dev/null 2>&1 \
+            || gh release create boletin --repo "$REPO" --title "Boletín" --notes "Último boletín armado con compras reales. Fuente: SERCOP y Open Contracting Partnership, CC BY 3.0 EC."
+          gh release upload boletin boletin.tar.gz --clobber --repo "$REPO"
+          gh workflow run publicar.yml --repo "$REPO"
