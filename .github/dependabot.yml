@@ -15,6 +15,6 @@ updates:
     schedule: { interval: monthly }
     groups: { calculo: { patterns: ["*"] } }
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/forecast"]
     schedule: { interval: monthly }
     groups: { imagenes: { patterns: ["*"] } }

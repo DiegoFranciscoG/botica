@@ -88,17 +88,28 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: forecast/pyproject.toml
       - name: Pruebas sin navegador
         working-directory: web
         run: |
           gleam test
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          node scripts/revisar-boletin.mjs
+      - name: Un boletín con compras de prueba, para el navegador
+        run: |
+          pip install ./forecast
+          python forecast/tests/ejemplo.py "$RUNNER_TEMP/boletin"
+          cd web && node scripts/revisar-boletin.mjs "$RUNNER_TEMP/boletin"
       - name: Pruebas en navegador (computadora, teléfono y accesibilidad)
         working-directory: web
         run: |
           npx playwright install --with-deps chromium
-          npm run e2e
+          BOTICA_BOLETIN="$RUNNER_TEMP/boletin" npm run e2e
 
   calculo:
     name: Compras y cálculo (Python)
@@ -132,13 +143,20 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
-      - name: Levantar todo con la muestra
+      - name: Levantar la base y el servidor
         run: |
-          printf 'POSTGRES_PASSWORD=%s\nBOTICA_SECRET=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+          printf 'POSTGRES_PASSWORD=%s\nBOTICA_SECRET=%s\nBOTICA_TRUST_PROXY=true\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
           docker compose up -d --build --wait db server
-          docker compose run --rm muestra
-      - name: El contenedor no corre como root
-        run: test "$(docker compose exec -T server id -u)" = "10001"
+      - name: El programa que actualiza puede cambiar el boletín del servidor
+        # Sin la descarga, que pesa unos 800 MB: rehace el boletín base con otra fecha.
+        run: |
+          docker compose build boletin
+          docker compose run --rm boletin base --catalogs /catalogs --target /boletin --today 2026-12-01
+          curl -fsS http://localhost:8000/bulletin/index.json | grep -q '"generated_on":"2026-12-01"'
+      - name: Los contenedores no corren como root
+        run: |
+          test "$(docker compose exec -T server id -u)" = "10001"
+          test "$(docker compose run --rm -T --entrypoint id boletin -u)" = "10001"
       - name: Un aviso de verdad, visto en vivo desde otra pantalla
         working-directory: web
         env:
@@ -149,5 +167,7 @@ jobs:
           npm run e2e
       - name: Trivy (vulnerabilidades altas y críticas con arreglo)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 botica:1.0.0
+          for image in botica:1.0.0 botica-boletin:1.0.0; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done

@@ -1,7 +1,7 @@
 name: Publicar página
 
-# Publica en GitHub Pages después de un CI en verde. Usa el boletín real si existe la publicación
-# "boletin" (la crea datos.yml cuando se pide); si no, el de muestra que viene en el repositorio.
+# Publica en GitHub Pages después de un CI en verde y cada vez que datos.yml trae compras nuevas.
+# Antes de la primera lectura va el boletín base del repositorio: cifras oficiales y ninguna compra.
 on:
   workflow_run:
     workflows: [CI]
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
-      - name: Traer el boletín real, si lo hay
+      - name: Traer el último boletín
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -41,7 +41,7 @@ jobs:
             mkdir -p web/public/bulletin
             tar -xzf boletin.tar.gz -C web/public/bulletin
           else
-            echo "Sin boletín real: se publica la muestra."
+            echo "Todavía no hay compras leídas: va el boletín base."
           fi
       - name: Construir
         working-directory: web
@@ -51,6 +51,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          node scripts/revisar-boletin.mjs dist/bulletin
       - uses: actions/configure-pages@v6.0.0
       - uses: actions/upload-pages-artifact@v5.0.1
         with:

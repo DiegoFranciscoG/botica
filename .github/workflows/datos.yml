@@ -1,22 +1,20 @@
-name: Boletín con compras reales
+name: Actualizar datos
 
-# Descarga los contratos públicos, arma el boletín y mide el cálculo con datos reales. El resultado
-# queda en el resumen y como archivo adjunto. Solo llega a la página si se marca "publicar".
+# Corre sola cada lunes. Pregunta si el registro de contratos públicos trae algo nuevo, lo lee
+# completo, examina el cálculo y rehace la página. Si algo sale mal se queda el boletín anterior y
+# se abre una incidencia; cuando vuelve a salir bien, se cierra.
 on:
+  schedule:
+    - cron: "23 9 * * 1"
+  push:
+    branches: [main]
+    paths: ["catalogs/**", "forecast/src/**"]
   workflow_dispatch:
     inputs:
       desde:
-        description: Primer año
+        description: Primer año de compras
         default: "2018"
         type: string
-      hasta:
-        description: Último año
-        default: "2026"
-        type: string
-      publicar:
-        description: Usar este boletín en la página
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -28,7 +26,7 @@ concurrency:
 jobs:
   armar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -38,27 +36,46 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: forecast/pyproject.toml
-      - run: pip install -e forecast
-      - name: Descargar
+      - uses: erlef/setup-beam@v1.24.1
+        with:
+          otp-version: "28.5"
+          gleam-version: "1.19.2"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24"
+      - run: pip install ./forecast
+      - name: Traer el boletín anterior
         env:
-          DESDE: ${{ inputs.desde }}
-          HASTA: ${{ inputs.hasta }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          [[ "$DESDE" =~ ^20[0-9]{2}$ && "$HASTA" =~ ^20[0-9]{2}$ ]]
-          botica-forecast download --years "$DESDE..$HASTA"
-      - name: Armar el boletín
+          mkdir boletin
+          if gh release view boletin --repo "$REPO" > /dev/null 2>&1; then
+            gh release download boletin --repo "$REPO" --pattern boletin.tar.gz
+            tar -xzf boletin.tar.gz -C boletin
+          else
+            echo "Es la primera vez: no hay boletín anterior."
+          fi
+      - name: Descargar lo nuevo y armar el boletín
+        env:
+          DESDE: ${{ inputs.desde || '2018' }}
         run: |
-          set -o pipefail
-          botica-forecast build --target boletin | tee resumen.txt
+          [[ "$DESDE" =~ ^20[0-9]{2}$ ]]
+          export TZ=America/Guayaquil
+          botica-forecast update --target boletin --since "$DESDE" | tee resumen.txt
           { echo '```'; cat resumen.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          tar -czf boletin.tar.gz -C boletin .
+      - name: Leerlo con los mismos decodificadores de la página
+        working-directory: web
+        run: |
+          gleam build
+          node scripts/revisar-boletin.mjs ../boletin
+      - run: tar -czf boletin.tar.gz -C boletin .
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: boletin
           path: boletin.tar.gz
 
   guardar:
-    if: inputs.publicar
     needs: armar
     runs-on: ubuntu-24.04
     permissions:
@@ -68,12 +85,49 @@ jobs:
       - uses: actions/download-artifact@v8.0.2
         with:
           name: boletin
-      - name: Guardarlo como publicación y rehacer la página
+      - name: Guardarlo y rehacer la página
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           gh release view boletin --repo "$REPO" > /dev/null 2>&1 \
-            || gh release create boletin --repo "$REPO" --title "Boletín" --notes "Último boletín armado con compras reales. Fuente: SERCOP y Open Contracting Partnership, CC BY 3.0 EC."
+            || gh release create boletin --repo "$REPO" --title "Boletín" --notes "Último boletín armado con los contratos públicos. Se reemplaza solo cada semana. Fuente: SERCOP y Open Contracting Partnership, CC BY 3.0 EC."
           gh release upload boletin boletin.tar.gz --clobber --repo "$REPO"
           gh workflow run publicar.yml --repo "$REPO"
+      - name: Que GitHub no apague la programación
+        # A los 60 días sin cambios en el código, GitHub desactiva las tareas programadas.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api -X PUT "repos/$REPO/actions/workflows/datos.yml/enable"
+
+  avisar:
+    if: always() && needs.armar.result != 'cancelled'
+    needs: [armar, guardar]
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TITULO: El boletín no se pudo actualizar
+      CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Buscar si ya hay una incidencia abierta
+        run: |
+          numero=$(gh issue list --repo "$REPO" --state open --json number,title \
+            --jq "[.[] | select(.title == \"$TITULO\")][0].number // empty")
+          echo "NUMERO=$numero" >> "$GITHUB_ENV"
+      - name: Abrirla o sumar esta falla
+        if: contains(needs.*.result, 'failure')
+        run: |
+          texto="La revisión semanal falló: $CORRIDA. La página sigue con la última lectura buena y muestra su fecha."
+          if [ -n "$NUMERO" ]; then
+            gh issue comment "$NUMERO" --repo "$REPO" --body "$texto"
+          else
+            gh issue create --repo "$REPO" --title "$TITULO" --body "$texto"
+          fi
+      - name: Cerrarla si ya salió bien
+        if: needs.guardar.result == 'success' && env.NUMERO != ''
+        run: |
+          gh issue close "$NUMERO" --repo "$REPO" --comment "Volvió a salir bien: $CORRIDA."
