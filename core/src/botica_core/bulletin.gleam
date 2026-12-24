@@ -23,8 +23,9 @@ pub type Index {
     purchases_to: Option(Day),
     /// Meses ("2025-04") en que la fuente no trae ninguna orden de catálogo.
     gaps: List(String),
-    /// Quién compra para toda la red del Ministerio de Salud.
+    /// Quién compra para toda la red del Ministerio de Salud: su matriz y la empresa pública AIL E.P.
     central: Option(String),
+    company: Option(String),
     horizon_days: Int,
     provinces: List(Province),
     hospitals: List(Hospital),
@@ -170,9 +171,15 @@ pub type Entry {
   )
 }
 
-/// Una compra de la matriz para toda su red. No dice a qué hospital llegó.
+/// Una compra para toda la red del Ministerio. No dice a qué hospital llegó.
 pub type Supply {
-  Supply(on: Day, units: Option(Int), process: String)
+  Supply(on: Day, units: Option(Int), process: String, by: Buyer)
+}
+
+pub type Buyer {
+  Ministry
+  /// AIL E.P., la empresa pública creada en mayo de 2026 para abastecer a la red.
+  Company
 }
 
 pub fn index_decoder() -> Decoder(Index) {
@@ -188,6 +195,16 @@ pub fn index_decoder() -> Decoder(Index) {
     "central",
     None,
     decode.optional(decode.at(["hospital"], decode.string)),
+  )
+  use company <- decode.optional_field(
+    "central",
+    None,
+    decode.optional(decode.optionally_at(
+      ["company"],
+      None,
+      decode.optional(decode.string),
+    ))
+      |> decode.map(option.flatten),
   )
   use horizon_days <- decode.field("horizon_days", decode.int)
   use provinces <- decode.field("provinces", decode.list(province_decoder()))
@@ -213,6 +230,7 @@ pub fn index_decoder() -> Decoder(Index) {
     purchases_to:,
     gaps:,
     central:,
+    company:,
     horizon_days:,
     provinces:,
     hospitals:,
@@ -434,7 +452,12 @@ fn supply_decoder() -> Decoder(Supply) {
   use on <- decode.field("on", day_decoder())
   use units <- decode.field("units", decode.optional(decode.int))
   use process <- decode.field("process", decode.string)
-  decode.success(Supply(on:, units:, process:))
+  use company <- decode.optional_field("company", False, decode.bool)
+  let by = case company {
+    True -> Company
+    False -> Ministry
+  }
+  decode.success(Supply(on:, units:, process:, by:))
 }
 
 pub fn find_hospital(index: Index, id: String) -> Result(Hospital, Nil) {

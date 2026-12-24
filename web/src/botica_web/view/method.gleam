@@ -59,8 +59,19 @@ pub fn view(page: Page, index: Index) -> List(Element(Message)) {
               "En los hospitales, distritos y zonas del Ministerio de Salud se mira también qué compró ",
             ),
             parts.link(route.Hospital(buyer), "", "la matriz"),
+            case index.company {
+              None -> element.none()
+              Some(company) ->
+                element.fragment([
+                  html.text(" y "),
+                  parts.link(route.Hospital(company), "", "AIL E.P."),
+                  html.text(
+                    ", la empresa pública que el Gobierno creó en mayo de 2026 para abastecer a esa red",
+                  ),
+                ])
+            },
             html.text(
-              ". Si compró una medicina después que el hospital, ya no sale como atrasada. El contrato dice cuánto se compró para toda la red y no cuánto le tocó a cada uno.",
+              ". Si alguno compró una medicina después que el hospital, ya no sale como atrasada. El contrato dice cuánto se compró para toda la red y no cuánto le tocó a cada uno.",
             ),
           ])
       },
@@ -69,8 +80,8 @@ pub fn view(page: Page, index: Index) -> List(Element(Message)) {
         gaps ->
           stretch("A la fuente le faltan meses", [
             html.text(
-              "La copia pública de los contratos no trae ninguna orden de catálogo de "
-              <> say.months(gaps)
+              "A la copia pública de los contratos le faltan las órdenes de catálogo de "
+              <> say.lately(gaps)
               <> ". Los números de orden saltan de un mes al siguiente, o sea que se hicieron y no están. En vez de dar por hecho que un hospital no compró, el plazo empieza a contar cuando termina el último mes que falta.",
             ),
           ])

@@ -1,6 +1,6 @@
 //// Lo que la página sabe en cada momento y cómo cambia.
 
-import botica_core/bulletin.{type Entry, type Index}
+import botica_core/bulletin.{type Buyer, type Entry, type Index}
 import botica_core/day.{type Day}
 import botica_core/letter.{type Letter, Letter}
 import botica_core/report.{type Outcome, type Report, type Tally, Report}
@@ -17,6 +17,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
+import gleam/pair
 import gleam/result
 import lustre/effect.{type Effect}
 import rsvp
@@ -645,7 +646,8 @@ pub fn evidence(model: Model) -> letter.Evidence {
     |> option.from_result
     |> option.then(fn(bought) {
       let newer = case purchase {
-        Some(own) -> day.compare(bought.bought_on, own.bought_on) == order.Gt
+        Some(own) ->
+          day.compare({ bought.1 }.bought_on, own.bought_on) == order.Gt
         None -> True
       }
       case newer {
@@ -670,28 +672,36 @@ pub fn evidence(model: Model) -> letter.Evidence {
   )
 }
 
-/// La última compra del Ministerio de esa medicina, si el hospital es de su red.
+/// La última compra de esa medicina para la red del Ministerio, si el hospital es de ella.
 fn central_purchase(
   model: Model,
   hospital: String,
   medicine: String,
-) -> Result(letter.Purchase, Nil) {
+) -> Result(#(Buyer, letter.Purchase), Nil) {
   use index <- result.try(case model.index {
     Loaded(index) -> Ok(index)
     _ -> Error(Nil)
   })
   use place <- result.try(bulletin.find_hospital(index, hospital))
-  use buyer <- result.try(option.to_result(index.central, Nil))
-  use <- bool.guard(place.network != "MSP" || place.id == buyer, Error(Nil))
+  let buyers =
+    option.values([
+      option.map(index.central, pair.new(_, bulletin.Ministry)),
+      option.map(index.company, pair.new(_, bulletin.Company)),
+    ])
+  use <- bool.guard(
+    place.network != "MSP" || list.key_find(buyers, place.id) != Error(Nil),
+    Error(Nil),
+  )
   use entries <- result.try(
     case dict.get(model.entries, "medicines/" <> medicine) {
       Ok(Loaded(entries)) -> Ok(entries)
       _ -> Error(Nil)
     },
   )
-  list.filter(entries, fn(e) { e.id == buyer })
-  |> list.max(fn(x, y) { day.compare(x.last_on, y.last_on) })
-  |> result.map(cite)
+  list.filter_map(entries, fn(e) {
+    list.key_find(buyers, e.id) |> result.map(fn(by) { #(by, cite(e)) })
+  })
+  |> list.max(fn(x, y) { day.compare({ x.1 }.bought_on, { y.1 }.bought_on) })
 }
 
 fn cite(e: bulletin.Entry) -> letter.Purchase {

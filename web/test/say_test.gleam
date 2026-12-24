@@ -11,6 +11,14 @@ pub fn numbers_test() {
   assert say.decimal(-0.51) == "−0,5"
 }
 
+pub fn lately_test() {
+  assert say.lately(["2018-03", "2023-12", "2024-07", "2025-10", "2025-12"])
+    == "julio de 2024; octubre y diciembre de 2025, y las de otros 2 meses desde marzo de 2018"
+  assert say.lately(["2023-12", "2024-07", "2025-12"])
+    == "julio de 2024; diciembre de 2025, y las de diciembre de 2023"
+  assert say.lately(["2025-12"]) == "diciembre de 2025"
+}
+
 pub fn months_test() {
   assert say.month("2025-12") == "diciembre de 2025"
   assert say.short_month("2025-09") == "sep 2025"

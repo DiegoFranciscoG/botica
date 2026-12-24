@@ -280,7 +280,7 @@ fn folded(lines: List(Element(Message))) -> Element(Message) {
   ])
 }
 
-/// Lo que compró la matriz después de la última compra del hospital, de lo más nuevo a lo más viejo.
+/// Lo que se compró para la red después de la última compra del hospital, de lo más nuevo a lo más viejo.
 pub fn supplied(
   entries: List(Entry),
   name: fn(String) -> Element(Message),
@@ -298,6 +298,10 @@ pub fn supplied(
       html.p([], [
         html.text(
           bought(supply.units, supply.on, today)
+          <> case supply.by {
+            bulletin.Ministry -> ""
+            bulletin.Company -> " Lo compró AIL E.P."
+          }
           <> " La última del hospital fue el "
           <> day.to_spanish(entry.last_on)
           <> ".",

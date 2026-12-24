@@ -5,6 +5,7 @@
 //// (no hay que justificar el pedido), art. 32 (qué debe llevar) y art. 34 (diez días para
 //// responder, prorrogables por cinco).
 
+import botica_core/bulletin.{type Buyer, Company, Ministry}
 import botica_core/day.{type Day}
 import gleam/int
 import gleam/list
@@ -32,8 +33,8 @@ pub type Evidence {
     /// En alguna de esas visitas sí le dieron una parte.
     partly: Bool,
     purchase: Option(Purchase),
-    /// La compra del Ministerio para su red, si es más nueva que la del hospital.
-    central: Option(Purchase),
+    /// La compra para toda la red del Ministerio, si es más nueva que la del hospital, y quién la hizo.
+    central: Option(#(Buyer, Purchase)),
     /// Último abastecimiento publicado del hospital: porcentaje y mes, ya en palabras.
     official: Option(#(Int, String)),
   )
@@ -67,8 +68,13 @@ pub fn paragraphs(letter: Letter) -> List(String) {
     sentences -> [string.join(sentences, " ")]
   }
   let last = case letter.evidence.central, letter.evidence.purchase {
-    Some(_), _ ->
-      "3. Cuántas unidades de la compra del Ministerio se asignaron a este hospital y en qué fecha llegaron."
+    Some(#(buyer, _)), _ ->
+      "3. Cuántas unidades de la compra "
+      <> case buyer {
+        Ministry -> "del Ministerio"
+        Company -> "de AIL E.P."
+      }
+      <> " se asignaron a este hospital y en qué fecha llegaron."
     None, Some(_) ->
       "3. Si llegó lo comprado en ese proceso, cuánto y en qué fecha, y el estado de la siguiente compra."
     None, None ->
@@ -126,8 +132,12 @@ fn background(evidence: Evidence) -> List(String) {
   }
   let central = case evidence.central {
     None -> []
-    Some(p) -> [
+    Some(#(Ministry, p)) -> [
       "El Ministerio de Salud Pública compró esta medicina con el proceso "
+      <> cited(p),
+    ]
+    Some(#(Company, p)) -> [
+      "La empresa pública AIL E.P., que compra para la red del Ministerio de Salud Pública, adquirió esta medicina con el proceso "
       <> cited(p),
     ]
   }

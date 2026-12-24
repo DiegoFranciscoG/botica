@@ -1,3 +1,4 @@
+import botica_core/bulletin.{Company, Ministry}
 import botica_core/day
 import botica_core/letter.{Evidence, Letter, Purchase}
 import gleam/list
@@ -77,7 +78,8 @@ pub fn it_says_what_is_already_known_test() {
 
   // Si después compró el Ministerio, la pregunta es a dónde fue esa compra.
   let supply = Purchase("CE-9", date(), Some("90.000"), False)
-  let paragraphs = write(Evidence(..evidence, central: Some(supply)))
+  let paragraphs =
+    write(Evidence(..evidence, central: Some(#(Ministry, supply))))
   let assert [_, _, known, ..] = paragraphs
   assert string.contains(
     known,
@@ -85,6 +87,13 @@ pub fn it_says_what_is_already_known_test() {
   )
   assert list.any(paragraphs, string.contains(_, "se asignaron a este hospital"))
   assert !list.any(paragraphs, string.contains(_, "en ese proceso"))
+  let paragraphs =
+    write(Evidence(..evidence, central: Some(#(Company, supply))))
+  assert list.any(paragraphs, string.contains(
+    _,
+    "La empresa pública AIL E.P., que compra para la red",
+  ))
+  assert list.any(paragraphs, string.contains(_, "de la compra de AIL E.P. se"))
 
   let some = Evidence(..letter.no_evidence, visits: [date()], partly: True)
   let assert [_, _, known, ..] = write(some)

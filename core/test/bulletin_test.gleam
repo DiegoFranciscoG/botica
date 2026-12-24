@@ -1,9 +1,10 @@
-import botica_core/bulletin.{Entry, Medicine, Supply}
+import botica_core/bulletin.{Company, Entry, Medicine, Ministry, Supply}
 import botica_core/day
 import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 
 fn medicine(form) {
   Medicine("id", "Paracetamol", form, "500 mg", 0, "paracetamol")
@@ -48,7 +49,15 @@ pub fn what_the_ministry_bought_test() {
     "[{\"id\":\"a\",\"last_on\":\"2025-01-31\",\"units\":900,\"process\":\"CE-1\",\"purchases\":4,\"every_days\":90,\"due_on\":null,\"late\":false,\"risk\":null,\"unclear\":false,
       \"central\":{\"on\":\"2026-02-12\",\"units\":1200000,\"process\":\"CE-9\",\"medicine\":\"a\"}}]"
   let assert Ok([entry]) = json.parse(text, bulletin.entries_decoder())
-  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9"))
+  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9", Ministry))
+  let text =
+    string.replace(
+      text,
+      "\"medicine\":\"a\"",
+      "\"medicine\":\"a\",\"company\":true",
+    )
+  let assert Ok([entry]) = json.parse(text, bulletin.entries_decoder())
+  assert entry.central == Some(Supply(on, Some(1_200_000), "CE-9", Company))
 }
 
 pub fn broken_entries_test() {

@@ -251,10 +251,15 @@ fn contracts(
             html.text(
               case supplied {
                 [_] ->
-                  "Una de las medicinas que compraba este hospital la compró luego el Ministerio de Salud para su red. "
+                  "Una de las medicinas que compraba este hospital la compró luego "
                 _ ->
                   int.to_string(list.length(supplied))
-                  <> " de las medicinas que compraba este hospital las compró luego el Ministerio de Salud para su red. "
+                  <> " de las medicinas que compraba este hospital las compró luego "
+              }
+              <> "el Ministerio de Salud para su red"
+              <> case index.company {
+                None -> ". "
+                Some(_) -> ", por su matriz o por la empresa pública AIL E.P. "
               }
               <> "Consta la compra, no a qué hospital llegó: eso se puede ",
             ),

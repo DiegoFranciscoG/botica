@@ -247,7 +247,13 @@ pub fn a_hospital_that_stopped_buying_is_not_blamed_test() {
 }
 
 pub fn what_the_ministry_bought_is_shown_apart_test() {
-  let bought = Supply(day.add(today(), -40), Some(1_200_000), "CE-MATRIZ-9")
+  let bought =
+    Supply(
+      day.add(today(), -40),
+      Some(1_200_000),
+      "CE-MATRIZ-9",
+      bulletin.Ministry,
+    )
   let real =
     with_purchases(fn(index) {
       let assert [invented, ..rest] = index.hospitals
@@ -313,6 +319,49 @@ pub fn what_the_ministry_bought_is_shown_apart_test() {
     )
   assert says(page, "CE-MATRIZ-9")
   assert says(page, "se asignaron a este hospital")
+}
+
+pub fn the_supply_company_is_named_test() {
+  let bought =
+    Supply(day.add(today(), -40), Some(300), "CE-AIL-9", bulletin.Company)
+  let real =
+    with_purchases(fn(index) {
+      let assert [invented, ..rest] = index.hospitals
+      let ours = Hospital(..invented, network: "MSP")
+      let matrix = Hospital(..ours, id: "matriz", name: "La Matriz")
+      let company = Hospital(..ours, id: "ail", name: "AIL E.P.", network: "")
+      Index(
+        ..index,
+        hospitals: [ours, matrix, company, ..rest],
+        central: Some("matriz"),
+        company: Some("ail"),
+      )
+    })
+  let assert [first, ..] = entries()
+  let old = Entry(..first, last_on: day.add(today(), -300))
+  let list = [Entry(..old, central: Some(bought))]
+  let page =
+    open_real("/hospital/prueba", real)
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(list)))
+  assert says(page, "por su matriz o por la empresa pública AIL E.P.")
+  assert says(page, "Lo compró AIL E.P.")
+  assert says(
+    simulate.message(page, HashChanged("/como-sabemos")),
+    "para abastecer a esa red",
+  )
+
+  // En la carta manda la compra más nueva de las dos.
+  let row = fn(id, process, days) {
+    Entry(..first, id:, process:, last_on: day.add(today(), 0 - days))
+  }
+  let rows = [row("matriz", "CE-MATRIZ-9", 90), row("ail", "CE-AIL-9", 40)]
+  let page =
+    page
+    |> simulate.message(HashChanged("/pedir/prueba/" <> losartan))
+    |> simulate.message(EntriesArrived("medicines/" <> losartan, Ok(rows)))
+  assert says(page, "CE-AIL-9")
+  assert !says(page, "CE-MATRIZ-9")
+  assert says(page, "de la compra de AIL E.P. se asignaron")
 }
 
 pub fn a_contract_without_details_says_so_test() {

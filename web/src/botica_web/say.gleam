@@ -61,6 +61,24 @@ pub fn months(list: List(String)) -> String {
   |> string.join("; ")
 }
 
+/// Los meses de los dos últimos años de la lista, y cuántos hay antes: son más de veinte.
+pub fn lately(list: List(String)) -> String {
+  let years = list.map(list, string.slice(_, 0, 4)) |> list.unique
+  let recent = list.drop(years, int.max(0, list.length(years) - 2))
+  let #(new, old) =
+    list.partition(list, fn(m) { list.contains(recent, string.slice(m, 0, 4)) })
+  months(new)
+  <> case old {
+    [] -> ""
+    [only] -> ", y las de " <> month(only)
+    [first, ..] ->
+      ", y las de otros "
+      <> int.to_string(list.length(old))
+      <> " meses desde "
+      <> month(first)
+  }
+}
+
 /// "2025-12" → "dic 2025"
 pub fn short_month(text: String) -> String {
   day.parse(text <> "-01")
