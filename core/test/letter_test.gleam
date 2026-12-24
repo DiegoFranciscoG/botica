@@ -43,7 +43,8 @@ pub fn it_says_what_is_already_known_test() {
       purchase: Some(Purchase(
         "CE-20250002777762",
         day.add(date(), -30),
-        "1.200",
+        Some("1.200"),
+        False,
       )),
       official: Some(#(44, "diciembre de 2025")),
     )
@@ -64,6 +65,14 @@ pub fn it_says_what_is_already_known_test() {
     == "Pedí esta medicina en la farmacia del hospital el 10 de diciembre de 2026 y el 24 de diciembre de 2026 y no había. La última compra que consta en los datos abiertos del SERCOP es el proceso CE-20250002777762, del 24 de noviembre de 2026, por 1.200 unidades. Según el Ministerio de Salud Pública, el abastecimiento de medicinas del hospital era de 44% en diciembre de 2025."
   assert string.starts_with(request, "Yo, Rosa Quizhpi")
   assert list.any(write(evidence), string.contains(_, "en ese proceso"))
+
+  let vague = Purchase("SIE-HVCM-1", date(), None, True)
+  let assert [_, _, known, ..] =
+    write(Evidence(..letter.no_evidence, purchase: Some(vague)))
+  assert string.ends_with(
+    known,
+    "del 24 de diciembre de 2026. No detalla la cantidad. Tampoco se sabe la concentración: solo consta el nombre.",
+  )
 
   let some = Evidence(..letter.no_evidence, visits: [date()], partly: True)
   let assert [_, _, known, ..] = write(some)

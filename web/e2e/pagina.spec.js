@@ -67,7 +67,7 @@ test.describe("con compras leídas", () => {
     await expect(section.getByRole("listitem")).toHaveCount(index.recent.length);
     await expect(section).toContainText(latest.process);
     await section.getByRole("heading", { level: 3 }).first().getByRole("link").last().click();
-    await expect(page.getByRole("heading", { name: "Lo que compró hace poco" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Lo último que compró" })).toBeVisible();
     await expect(page.locator(".compras.oficiales").first()).toContainText(latest.process);
 
     await page.goto(`#/pedir/${latest.hospital}/${latest.medicine}`);

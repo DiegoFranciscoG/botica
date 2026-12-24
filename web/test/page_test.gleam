@@ -57,7 +57,19 @@ fn open(hash: String, api: String) {
 fn with_purchases(change: fn(Index) -> Index) -> Index {
   let base = index()
   let invented =
-    Hospital("prueba", "Hospital de Prueba", "", "azuay", "", "", [], 1, 2)
+    Hospital(
+      "prueba",
+      "Hospital de Prueba",
+      "",
+      "azuay",
+      "",
+      "",
+      [],
+      1,
+      2,
+      Some(day.add(today(), -20)),
+      bulletin.Holds,
+    )
   Index(
     ..base,
     kind: bulletin.Real,
@@ -65,7 +77,13 @@ fn with_purchases(change: fn(Index) -> Index) -> Index {
     purchases_to: Some(day.add(today(), -20)),
     hospitals: [invented, ..base.hospitals],
     recent: [
-      Bought("prueba", losartan, day.add(today(), -20), 1200, "CE-PRUEBA-1"),
+      Bought(
+        "prueba",
+        losartan,
+        day.add(today(), -20),
+        Some(1200),
+        "CE-PRUEBA-1",
+      ),
     ],
     reading: dict.from_list([#("items", 5000), #("kept", 40)]),
     model: Some(forecast(False)),
@@ -95,17 +113,29 @@ fn forecast(published: Bool) {
 fn entries() -> List(Entry) {
   let on = day.add(today(), _)
   [
-    Entry(losartan, on(-20), 1200, "CE-PRUEBA-1", 2, None, None, False, None),
+    Entry(
+      losartan,
+      on(-20),
+      Some(1200),
+      "CE-PRUEBA-1",
+      2,
+      None,
+      None,
+      False,
+      None,
+      False,
+    ),
     Entry(
       "paracetamol-solido-oral-500-mg",
       on(-400),
-      90_000,
+      Some(90_000),
       "SIE-PRUEBA-2",
       5,
       Some(200),
       Some(on(-200)),
       True,
       Some(70),
+      False,
     ),
   ]
 }
@@ -171,12 +201,76 @@ pub fn real_purchases_test() {
   assert says(page, "Trayendo las compras…")
   let page =
     simulate.message(page, EntriesArrived("hospitals/prueba", Ok(entries())))
-  assert says(page, "Lo que compró hace poco")
+  assert says(page, "Lo último que compró")
   assert says(page, "CE-PRUEBA-1")
-  assert says(page, "Lo que ya le tocaba comprar")
+  assert says(page, "Lo que no ha vuelto a comprar")
   assert says(page, "Tocaba otra hace")
   assert says(page, "de cada 100 casos así")
   assert says(page, "Así consta en el SERCOP")
+}
+
+fn with_habit(habit, last_on) {
+  with_purchases(fn(index) {
+    let assert [invented, ..rest] = index.hospitals
+    Index(..index, hospitals: [Hospital(..invented, habit:, last_on:), ..rest])
+  })
+}
+
+pub fn a_hospital_that_stopped_buying_is_not_blamed_test() {
+  let not_late = list.map(entries(), fn(e) { Entry(..e, late: False) })
+  let show = fn(habit) {
+    open_real(
+      "/hospital/prueba",
+      with_habit(habit, Some(day.add(today(), -506))),
+    )
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(not_late)))
+  }
+  let quiet = show(bulletin.Quiet)
+  assert says(
+    quiet,
+    "No constan contratos propios desde el 5 de agosto de 2025",
+  )
+  assert says(quiet, "Primicias, 23 de enero de 2026")
+  assert !says(quiet, "Lo que no ha vuelto a comprar")
+
+  let changed = show(bulletin.Changed(overdue: 45, usual: 60))
+  assert says(changed, "De 60 medicinas que compraba seguido, 45 pasaron")
+  assert !says(changed, "Tocaba otra hace")
+}
+
+pub fn a_contract_without_details_says_so_test() {
+  let vague = [
+    Entry(
+      "losartan",
+      day.add(today(), -9),
+      None,
+      "SIE-PRUEBA-3",
+      1,
+      None,
+      None,
+      False,
+      None,
+      True,
+    ),
+    ..entries()
+  ]
+  let real =
+    with_purchases(fn(index) {
+      Index(..index, generics: dict.from_list([#("losartan", "Losartán")]))
+    })
+  let page =
+    open_real("/hospital/prueba", real)
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(vague)))
+  assert says(page, "Sin cantidad detallada, el 15 de diciembre de 2026")
+  assert says(page, "El contrato no dice la concentración.")
+
+  // La carta usa la más nueva, aunque el contrato dé solo el nombre.
+  let page =
+    page
+    |> simulate.message(HashChanged("/pedir/prueba/" <> losartan))
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(vague)))
+  assert says(page, "SIE-PRUEBA-3")
+  assert says(page, "No detalla la cantidad.")
 }
 
 pub fn an_old_reading_says_so_test() {

@@ -34,7 +34,10 @@ def slug(text: str) -> str:
 
 
 _SMALL = {"De", "Del", "La", "Las", "Los", "El", "Y", "A", "Al", "En"}
-_INITIALS = {"Iess", "Issfa", "Isspol", "Msp"}
+_INITIALS = {"Iess", "Issfa", "Isspol", "Msp", "Ii", "Iii", "Iv", "Vi"}
+_ARTICLES = {"La", "Las", "Los", "El"}
+# Lugares cuyo artículo es parte del nombre: "de La Libertad", pero "de la Costa".
+_PLACES = {"Libertad", "Troncal", "Mana", "Maná", "Concordia", "Joya", "Oro", "Ceibos", "Mariscal"}
 _ACCENTED = dict(
     zip(
         "Direccion Coordinacion Atencion Rehabilitacion Clinico Clinica Medico Medica Basico Quirurgico "
@@ -53,10 +56,17 @@ def title(text: str) -> str:
     for i, word in enumerate(words):
         if word in _INITIALS:
             word = word.upper()
-        elif i and word in _SMALL:
+        elif i and word in _SMALL and not _is_name(words, i):
             word = word.lower()
         out.append(_ACCENTED.get(word, word))
     return " ".join(out)
+
+
+def _is_name(words: list[str], i: int) -> bool:
+    """El artículo es parte de un nombre propio: "Hospital Los Ceibos", "Distrito La Troncal"."""
+    if words[i] not in _ARTICLES or i + 1 == len(words):
+        return False
+    return words[i + 1] in _PLACES or words[i - 1] not in _SMALL
 
 
 @dataclass(frozen=True)
@@ -133,9 +143,10 @@ class MedicineMatcher:
                 found_ids |= ids
         return found_ids.pop() if len(found_ids) == 1 else None
 
-    def knows(self, description: str | None) -> bool:
-        """El nombre está en la lista, aunque no se sepa cuál de sus presentaciones es."""
-        return plain(description or "") in self._by_name
+    def generic(self, description: str | None) -> str | None:
+        """El nombre, si está en la lista, aunque no se sepa cuál de sus presentaciones es."""
+        name = slug(description or "")
+        return name if plain(description or "") in self._by_name else None
 
 
 def _dose(text: str) -> str:

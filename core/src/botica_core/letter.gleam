@@ -38,7 +38,14 @@ pub type Evidence {
 }
 
 pub type Purchase {
-  Purchase(process: String, bought_on: Day, units: String)
+  Purchase(
+    process: String,
+    bought_on: Day,
+    /// Vacío si el contrato no detalla la cantidad.
+    units: Option(String),
+    /// El contrato nombra la medicina sin su concentración.
+    unclear: Bool,
+  )
 }
 
 pub const no_evidence = Evidence([], False, None, None)
@@ -113,9 +120,14 @@ fn background(evidence: Evidence) -> List(String) {
       <> p.process
       <> ", del "
       <> day.to_spanish(p.bought_on)
-      <> ", por "
-      <> p.units
-      <> " unidades.",
+      <> case p.units {
+        Some(units) -> ", por " <> units <> " unidades."
+        None -> ". No detalla la cantidad."
+      }
+      <> case p.unclear {
+        True -> " Tampoco se sabe la concentración: solo consta el nombre."
+        False -> ""
+      },
     ]
   }
   let official = case evidence.official {

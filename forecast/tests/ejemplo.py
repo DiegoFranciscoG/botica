@@ -128,8 +128,15 @@ def _process(
 def _with_defects(rng: random.Random, lines: list[dict]) -> list[dict | str]:
     """Repite ítems, adelanta fechas, mezcla compradores que no son de salud y rompe líneas."""
     out: list[dict | str] = []
-    for line in lines:
+    for i, line in enumerate(lines):
         out.append(line)
+        if i % 25 == 0:
+            # Sin código y con el nombre a secas: no se sabe de qué concentración habla.
+            item = line["awards"][0]["items"][0]
+            item |= {
+                "classification": None,
+                "description": item["classification"]["description"].split(",")[0],
+            }
         lot = rng.random()
         if lot < 0.01:
             line["awards"][0]["items"] *= 2

@@ -5,7 +5,7 @@ import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/string
 
 /// `Base` es el que viene en el repositorio: catálogos y cifras oficiales, sin compras todavía.
@@ -25,6 +25,8 @@ pub type Index {
     provinces: List(Province),
     hospitals: List(Hospital),
     medicines: List(Medicine),
+    /// Nombres de medicina sin concentración, por su identificador.
+    generics: Dict(String, String),
     /// Las compras más nuevas, una por entidad.
     recent: List(Bought),
     sources: List(Source),
@@ -59,7 +61,19 @@ pub type Hospital {
     readings: List(Reading),
     late: Int,
     tracked: Int,
+    /// Su último contrato por cualquier producto farmacéutico, esté o no en la lista.
+    last_on: Option(Day),
+    habit: Habit,
   )
+}
+
+/// Si lo que compraba antes todavía sirve para decir qué le toca comprar ahora.
+pub type Habit {
+  Holds
+  /// Hace más de seis meses que no firma ningún contrato de medicinas.
+  Quiet
+  /// Más de la mitad de lo que compraba seguido se atrasó a la vez: `overdue` de `usual`.
+  Changed(overdue: Int, usual: Int)
 }
 
 pub type Bought {
@@ -67,7 +81,7 @@ pub type Bought {
     hospital: String,
     medicine: String,
     bought_on: Day,
-    units: Int,
+    units: Option(Int),
     process: String,
   )
 }
@@ -83,6 +97,8 @@ pub type Medicine {
     form: String,
     strength: String,
     tracked: Int,
+    /// El nombre sin forma ni concentración, como lo escriben muchos contratos.
+    generic: String,
   )
 }
 
@@ -124,7 +140,8 @@ pub type Entry {
   Entry(
     id: String,
     last_on: Day,
-    units: Int,
+    /// Vacío cuando el contrato no detalla la cantidad: anota "1" por un lote completo.
+    units: Option(Int),
     /// Número del proceso en el SERCOP.
     process: String,
     purchases: Int,
@@ -134,6 +151,9 @@ pub type Entry {
     late: Bool,
     /// De cada 100 casos parecidos, cuántos siguieron sin compra. Solo si el modelo pasó la prueba.
     risk: Option(Int),
+    /// El contrato nombra la medicina y no su concentración. En el archivo de un hospital, `id` es
+    /// entonces el de `generics`; en el de una medicina, el del hospital, como siempre.
+    unclear: Bool,
   )
 }
 
@@ -149,6 +169,15 @@ pub fn index_decoder() -> Decoder(Index) {
   use provinces <- decode.field("provinces", decode.list(province_decoder()))
   use hospitals <- decode.field("hospitals", decode.list(hospital_decoder()))
   use medicines <- decode.field("medicines", decode.list(medicine_decoder()))
+  use generics <- decode.optional_field(
+    "generics",
+    [],
+    decode.list({
+      use id <- decode.field("id", decode.string)
+      use name <- decode.field("name", decode.string)
+      decode.success(#(id, name))
+    }),
+  )
   use recent <- decode.field("recent", decode.list(bought_decoder()))
   use sources <- decode.field("sources", decode.list(source_decoder()))
   use model <- decode.field("model", decode.optional(model_decoder()))
@@ -162,6 +191,7 @@ pub fn index_decoder() -> Decoder(Index) {
     provinces:,
     hospitals:,
     medicines:,
+    generics: dict.from_list(generics),
     recent:,
     sources:,
     model:,
@@ -173,7 +203,7 @@ fn bought_decoder() -> Decoder(Bought) {
   use hospital <- decode.field("hospital", decode.string)
   use medicine <- decode.field("medicine", decode.string)
   use bought_on <- decode.field("bought_on", day_decoder())
-  use units <- decode.field("units", decode.int)
+  use units <- decode.field("units", decode.optional(decode.int))
   use process <- decode.field("process", decode.string)
   decode.success(Bought(hospital:, medicine:, bought_on:, units:, process:))
 }
@@ -236,17 +266,33 @@ fn hospital_decoder() -> Decoder(Hospital) {
   use readings <- decode.field("readings", decode.list(reading_decoder()))
   use late <- decode.field("late", decode.int)
   use tracked <- decode.field("tracked", decode.int)
-  decode.success(Hospital(
-    id:,
-    name:,
-    city:,
-    province:,
-    network:,
-    source:,
-    readings:,
-    late:,
-    tracked:,
-  ))
+  use last_on <- decode.optional_field(
+    "last_on",
+    None,
+    decode.optional(day_decoder()),
+  )
+  use habit <- decode.optional_field("habit", "holds", decode.string)
+  use overdue <- decode.optional_field("overdue", 0, decode.int)
+  use usual <- decode.optional_field("usual", 0, decode.int)
+  decode.success(
+    Hospital(
+      id:,
+      name:,
+      city:,
+      province:,
+      network:,
+      source:,
+      readings:,
+      late:,
+      tracked:,
+      last_on:,
+      habit: case habit {
+        "quiet" -> Quiet
+        "changed" -> Changed(overdue:, usual:)
+        _ -> Holds
+      },
+    ),
+  )
 }
 
 fn reading_decoder() -> Decoder(Reading) {
@@ -261,7 +307,8 @@ fn medicine_decoder() -> Decoder(Medicine) {
   use form <- decode.field("form", decode.string)
   use strength <- decode.field("strength", decode.string)
   use tracked <- decode.field("tracked", decode.int)
-  decode.success(Medicine(id:, name:, form:, strength:, tracked:))
+  use generic <- decode.optional_field("generic", "", decode.string)
+  decode.success(Medicine(id:, name:, form:, strength:, tracked:, generic:))
 }
 
 fn source_decoder() -> Decoder(Source) {
@@ -319,13 +366,14 @@ pub fn entries_decoder() -> Decoder(List(Entry)) {
   decode.list({
     use id <- decode.field("id", decode.string)
     use last_on <- decode.field("last_on", day_decoder())
-    use units <- decode.field("units", decode.int)
+    use units <- decode.field("units", decode.optional(decode.int))
     use process <- decode.field("process", decode.string)
     use purchases <- decode.field("purchases", decode.int)
     use every_days <- decode.field("every_days", decode.optional(decode.int))
     use due_on <- decode.field("due_on", decode.optional(day_decoder()))
     use late <- decode.field("late", decode.bool)
     use risk <- decode.field("risk", decode.optional(decode.int))
+    use unclear <- decode.optional_field("unclear", False, decode.bool)
     decode.success(Entry(
       id:,
       last_on:,
@@ -336,6 +384,7 @@ pub fn entries_decoder() -> Decoder(List(Entry)) {
       due_on:,
       late:,
       risk:,
+      unclear:,
     ))
   })
 }

@@ -606,11 +606,25 @@ pub fn evidence(model: Model) -> letter.Evidence {
       && r.medicine == medicine
       && r.outcome != report.Found
     })
+  // Muchos contratos dan solo el nombre de la medicina: también cuentan, y la carta lo aclara.
+  let generic = case model.index {
+    Loaded(index) ->
+      bulletin.find_medicine(index, medicine)
+      |> result.map(fn(m) { m.generic })
+      |> result.unwrap(medicine)
+    _ -> medicine
+  }
   let purchase = case dict.get(model.entries, "hospitals/" <> hospital) {
     Ok(Loaded(entries)) ->
-      list.find(entries, fn(e) { e.id == medicine })
+      list.filter(entries, fn(e) { e.id == medicine || e.id == generic })
+      |> list.max(fn(x, y) { day.compare(x.last_on, y.last_on) })
       |> result.map(fn(e) {
-        letter.Purchase(e.process, e.last_on, say.thousands(e.units))
+        letter.Purchase(
+          process: e.process,
+          bought_on: e.last_on,
+          units: option.map(e.units, say.thousands),
+          unclear: e.unclear,
+        )
       })
       |> option.from_result
     _ -> None

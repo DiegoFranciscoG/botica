@@ -10,7 +10,7 @@ import botica_web/state.{
 }
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import lustre/attribute as a
 import lustre/element.{type Element}
@@ -244,7 +244,15 @@ pub fn newest(
     |> list.map(fn(entry) {
       html.li([], [
         name(entry.id),
-        html.p([], [html.text(bought(entry.units, entry.last_on, today))]),
+        html.p([], [
+          html.text(
+            bought(entry.units, entry.last_on, today)
+            <> case entry.unclear {
+              True -> " El contrato no dice la concentración."
+              False -> ""
+            },
+          ),
+        ]),
         html.p([a.class("proceso")], [html.text(entry.process)]),
       ])
     })
@@ -267,11 +275,11 @@ pub fn newest(
   ])
 }
 
-pub fn bought(units: Int, on: Day, today: Day) -> String {
-  say.thousands(units)
-  <> case units {
-    1 -> " unidad, el "
-    _ -> " unidades, el "
+pub fn bought(units: Option(Int), on: Day, today: Day) -> String {
+  case units {
+    None -> "Sin cantidad detallada, el "
+    Some(1) -> "1 unidad, el "
+    Some(units) -> say.thousands(units) <> " unidades, el "
   }
   <> day.to_spanish(on)
   <> " ("
@@ -279,7 +287,7 @@ pub fn bought(units: Int, on: Day, today: Day) -> String {
   <> ")."
 }
 
-/// Las que ya tocaba repetir.
+/// Las que pasaron su plazo de siempre sin otra compra.
 pub fn overdue(
   entries: List(Entry),
   name: fn(String) -> Element(Message),

@@ -6,7 +6,7 @@ import gleam/list
 import gleam/option.{None, Some}
 
 fn medicine(form) {
-  Medicine("id", "Paracetamol", form, "500 mg", 0)
+  Medicine("id", "Paracetamol", form, "500 mg", 0, "paracetamol")
 }
 
 pub fn labels_test() {
@@ -22,11 +22,22 @@ pub fn entries_test() {
   let assert Ok(due) = day.parse("2026-05-01")
   let text =
     "[{\"id\":\"a\",\"last_on\":\"2026-01-31\",\"units\":900,\"process\":\"CE-1\",\"purchases\":4,\"every_days\":90,\"due_on\":\"2026-05-01\",\"late\":true,\"risk\":62},
-      {\"id\":\"b\",\"last_on\":\"2026-01-31\",\"units\":20,\"process\":\"CE-2\",\"purchases\":2,\"every_days\":null,\"due_on\":null,\"late\":false,\"risk\":null}]"
+      {\"id\":\"b\",\"last_on\":\"2026-01-31\",\"units\":null,\"process\":\"SIE-2\",\"purchases\":2,\"every_days\":null,\"due_on\":null,\"late\":false,\"risk\":null,\"unclear\":true}]"
   assert json.parse(text, bulletin.entries_decoder())
     == Ok([
-      Entry("a", on, 900, "CE-1", 4, Some(90), Some(due), True, Some(62)),
-      Entry("b", on, 20, "CE-2", 2, None, None, False, None),
+      Entry(
+        "a",
+        on,
+        Some(900),
+        "CE-1",
+        4,
+        Some(90),
+        Some(due),
+        True,
+        Some(62),
+        False,
+      ),
+      Entry("b", on, None, "SIE-2", 2, None, None, False, None, True),
     ])
 }
 
@@ -173,7 +184,7 @@ pub fn index_test() {
   assert model.published
   assert dict.get(index.reading, "kept") == Ok(9)
   let assert Some(newest) = index.purchases_to
-  assert index.recent == [bulletin.Bought("h", "m", newest, 900, "CE-1")]
+  assert index.recent == [bulletin.Bought("h", "m", newest, Some(900), "CE-1")]
   assert bulletin.find_hospital(index, "otro") == Error(Nil)
 }
 

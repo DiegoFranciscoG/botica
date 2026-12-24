@@ -67,10 +67,20 @@ class Purchase:
     # Número del proceso en el SERCOP, para que cualquiera pueda buscarlo.
     process: str = ""
 
+    @property
+    def counted(self) -> int | None:
+        """Unidades, si el contrato las dice: muchas subastas anotan "1" y es el lote completo."""
+        units = round(self.units)
+        return units if units > 1 or (units == 1 and self.process.startswith("CE-")) else None
+
 
 @dataclass
 class Reading:
     purchases: list[Purchase] = field(default_factory=list)
+    # Compras que dan el nombre de la medicina y no la concentración. `medicine` lleva solo el nombre.
+    unclear: list[Purchase] = field(default_factory=list)
+    # Último contrato de cada entidad por cualquier producto farmacéutico, esté o no en la lista.
+    last_seen: dict[str, date] = field(default_factory=dict)
     # Entidades de salud que no están en el catálogo: RUC → (nombre, provincia).
     new_hospitals: dict[str, tuple[str, str]] = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
@@ -104,11 +114,6 @@ def read(
                 if not units or units <= 0:
                     reading.counts["no_quantity"] += 1
                     continue
-                medicine = medicines.match(codes, description)
-                if medicine is None:
-                    unclear = medicines.knows(description)
-                    reading.counts["which_strength" if unclear else "not_in_the_list"] += 1
-                    continue
                 province = slug(region or "").removesuffix("-de-los-tsachilas")
                 hospital = hospitals.match(buyer, province or None)
                 if hospital is None:
@@ -116,9 +121,18 @@ def read(
                     hospital = ruc if ruc and ruc.isdigit() else slug(buyer)[:80].strip("-")
                     seen = names.setdefault(hospital, (date.min, buyer, province))
                     names[hospital] = max(seen, (released_on or date.min, buyer, province))
-                reading.counts["kept"] += 1
-                reading.purchases.append(
-                    Purchase(hospital, medicine, bought_on, float(units), process_of(ocid))
-                )
+                reading.last_seen[hospital] = max(bought_on, reading.last_seen.get(hospital, date.min))
+                medicine, bucket, count = medicines.match(codes, description), reading.purchases, "kept"
+                if medicine is None:
+                    medicine, bucket, count = (
+                        medicines.generic(description),
+                        reading.unclear,
+                        "which_strength",
+                    )
+                if medicine is None:
+                    reading.counts["not_in_the_list"] += 1
+                    continue
+                reading.counts[count] += 1
+                bucket.append(Purchase(hospital, medicine, bought_on, float(units), process_of(ocid)))
     reading.new_hospitals = {key: (name, province) for key, (_, name, province) in names.items()}
     return reading

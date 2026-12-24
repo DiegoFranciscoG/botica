@@ -96,7 +96,11 @@ def test_words():
     assert plain("  Ácido fólico, 5 mg ") == "ACIDO FOLICO 5 MG"
     assert title("HOSPITAL DE MUESTRA CAPULÍ") == "Hospital de Muestra Capulí"
     assert title("DIRECCION DISTRITAL 11D06- CALVAS-SALUD") == "Dirección Distrital 11D06 Calvas Salud"
-    assert title("CENTRO DE SALUD B - IESS EL TENA") == "Centro de Salud B IESS el Tena"
+    assert title("CENTRO DE SALUD B - IESS EL TENA") == "Centro de Salud B IESS El Tena"
+    assert title("HOSPITAL GENERAL II DE LIBERTAD") == "Hospital General II de Libertad"
+    assert title("HOSPITAL GENERAL LOS CEIBOS") == "Hospital General Los Ceibos"
+    assert title("DISTRITO DE SALUD DE LA TRONCAL") == "Distrito de Salud de La Troncal"
+    assert title("HOSPITAL DE LA COSTA") == "Hospital de la Costa"
 
 
 def test_names_from_real_orders(medicines, other_names):
@@ -111,7 +115,7 @@ def test_names_from_real_orders(medicines, other_names):
     assert matcher.match(None, glargine) == "insulina-glargina-liquido-parenteral-100-ui-ml"
     # La orden dice solo "Quetiapina": hay cuatro concentraciones y el código, con punto, decide.
     assert matcher.match([None, "35260.367686"], "Quetiapina") == "quetiapina-solido-oral-200-mg"
-    assert matcher.match(None, "Quetiapina") is None and matcher.knows("Quetiapina")
+    assert matcher.match(None, "Quetiapina") is None and matcher.generic("Quetiapina") == "quetiapina"
 
 
 @pytest.mark.parametrize(

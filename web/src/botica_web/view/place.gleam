@@ -3,6 +3,7 @@
 import botica_core/bulletin.{
   type Hospital, type Index, type Medicine, type Province,
 }
+import botica_core/day
 import botica_core/report.{type Tally}
 import botica_web/route
 import botica_web/say
@@ -12,6 +13,7 @@ import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
+import gleam/option.{Some}
 import gleam/order
 import gleam/result
 import lustre/attribute as a
@@ -205,14 +207,16 @@ pub fn hospital(
       fn(pair) { medicine_name(index, pair.1) },
       "Lo que encontró la gente en esta farmacia",
     ),
+    stopped(index, hospital),
     purchases(
       model,
       index,
       "hospitals/" <> hospital.id,
       medicine_name(index, _),
-      newest: "Lo que compró hace poco",
-      due: "Lo que ya le tocaba comprar",
+      newest: "Lo último que compró",
+      due: "Lo que no ha vuelto a comprar",
       whose: "de este hospital",
+      habit: hospital.habit,
     ),
   ]
 }
@@ -235,6 +239,7 @@ fn purchases(
   newest newest: String,
   due due: String,
   whose whose: String,
+  habit habit: bulletin.Habit,
 ) -> Element(Message) {
   use entries <- parts.with_entries(model, file)
   let late = list.filter(entries, fn(entry) { entry.late })
@@ -265,13 +270,56 @@ fn purchases(
           html.h2([], [html.text(due)]),
           html.p([a.class("aclara")], [
             html.text(
-              "Pasó el plazo de siempre y no consta otra compra. No quiere decir que falte: puede quedar en bodega o haber llegado por otra vía.",
+              "Pasó el plazo de siempre y no consta otra compra. No quiere decir que falte: puede quedar en bodega o haber llegado por la compra centralizada. ",
             ),
+            parts.source(index, centralized),
           ]),
           parts.overdue(late, name, model.today),
         ])
     },
+    case habit {
+      bulletin.Changed(overdue:, usual:) ->
+        html.section([a.class("hoja")], [
+          parts.stamp(parts.Estimate),
+          html.h2([], [html.text("Lo que no ha vuelto a comprar")]),
+          html.p([a.class("aclara")], [
+            html.text(
+              "De "
+              <> int.to_string(usual)
+              <> " medicinas que compraba seguido, "
+              <> int.to_string(overdue)
+              <> " pasaron su plazo de siempre. Son demasiadas para señalar una: pueden faltar o llegar ahora por la compra centralizada, y los contratos no dicen cuál de las dos. ",
+            ),
+            parts.source(index, centralized),
+          ]),
+        ])
+      _ -> element.none()
+    },
   ])
+}
+
+const centralized = "primicias-centralizada"
+
+/// Un hospital sin contratos propios no dejó de tener medicinas: dejó de constar aquí.
+fn stopped(index: Index, hospital: Hospital) -> Element(Message) {
+  case hospital.habit, hospital.last_on {
+    bulletin.Quiet, Some(last_on) ->
+      html.section([a.class("hoja")], [
+        parts.stamp(parts.Official),
+        html.h2([], [
+          html.text(
+            "No constan contratos propios desde el " <> day.to_spanish(last_on),
+          ),
+        ]),
+        html.p([a.class("aclara")], [
+          html.text(
+            "La red pública está pasando a comprar medicinas de forma centralizada, así que lo que hoy llega a esta farmacia puede no constar aquí. ",
+          ),
+          parts.source(index, centralized),
+        ]),
+      ])
+    _, _ -> element.none()
+  }
 }
 
 // ---------------------------------------------------------------- medicina
@@ -292,7 +340,7 @@ pub fn medicine(
         parts.heading([html.text(medicine.name <> " " <> medicine.strength)]),
         html.p([], [
           html.text(
-            "Si te toca hoy, pregunta en la farmacia aunque aquí salga que ya tocaba comprarla: puede quedar de la anterior.",
+            "Si te toca hoy, pregunta en la farmacia aunque aquí salga que no se ha vuelto a comprar: puede quedar de la anterior o haber llegado por otra vía.",
           ),
         ]),
         html.p([a.class("acciones")], [
@@ -325,8 +373,9 @@ pub fn medicine(
       "medicines/" <> medicine.id,
       hospital_name(index, _),
       newest: "Quién la compró hace poco",
-      due: "Dónde ya tocaba comprarla",
+      due: "Dónde no se ha vuelto a comprar",
       whose: "de esta medicina",
+      habit: bulletin.Holds,
     ),
   ]
 }
@@ -385,8 +434,12 @@ fn medicine_name(index: Index, id: String) -> Element(a) {
   let name =
     bulletin.find_medicine(index, id)
     |> result.map(bulletin.medicine_label)
-    |> result.unwrap(id)
-  html.h3([], [parts.link(route.Medicine(id), "", name)])
+  case name, dict.get(index.generics, id) {
+    Ok(name), _ -> html.h3([], [parts.link(route.Medicine(id), "", name)])
+    // Sin concentración no hay una página a la que llevar: son varias medicinas.
+    Error(_), Ok(generic) -> html.h3([], [html.text(generic)])
+    Error(_), Error(_) -> html.h3([], [html.text(id)])
+  }
 }
 
 fn hospital_name(index: Index, id: String) -> Element(a) {

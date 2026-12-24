@@ -47,7 +47,7 @@ pub fn view(page: Page, index: Index) -> List(Element(Message)) {
       },
       stretch("botica mira cada cuánto se compra", [
         html.text(
-          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con tres compras o más se sabe cada cuánto repite y cuándo tocaría la siguiente. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que ya tocaba.",
+          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con tres compras o más se sabe cada cuánto repite y cuándo tocaría la siguiente. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que no ha vuelto a comprar. Si un hospital lleva seis meses sin contratos propios, o se le atrasa casi todo a la vez, no señalamos ninguna: lo que cambió es cómo compra.",
         ),
       ]),
     ]),
@@ -145,7 +145,7 @@ fn reading(index: Index) -> Element(a) {
           ),
           line(
             count("which_strength"),
-            "nombran una medicina sin decir la concentración. No se adivina: quedan fuera.",
+            "nombran una medicina sin decir la concentración. Se muestran así, con el nombre a secas, y no entran en los plazos.",
           ),
           line(
             count("bad_date") + count("no_quantity"),

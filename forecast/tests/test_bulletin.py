@@ -94,7 +94,88 @@ def test_two_purchases_do_not_make_a_habit(tmp_path, catalogs, process, write_li
         "due_on": None,
         "late": False,
         "risk": None,
+        "unclear": False,
     }
+
+
+def test_a_lot_is_not_one_unit(tmp_path, catalogs, process, write_lines):
+    """Las subastas anotan "1" por el lote completo; en catálogo, 1 sí es una unidad."""
+    lines = [
+        process(ocid="ocds-5wno2w-SIE-HVCM-1-9", awarded="2026-06-10", released="2026-06-10", quantity=1),
+        process(
+            ocid="ocds-5wno2w-CE-1-9",
+            awarded="2026-06-10",
+            released="2026-06-10",
+            quantity=1,
+            description="Enalapril, Sólido oral, 10 mg",
+            cpc=None,
+        ),
+    ]
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    entries = entries_of(tmp_path / "b", "hospitals", "vicente-corral-moscoso")
+    assert {e["process"]: e["units"] for e in entries} == {"SIE-HVCM-1": None, "CE-1": 1}
+    assert index["recent"][0]["units"] in (None, 1)
+
+
+LOSARTAN = "losartan-solido-oral-50-mg"
+HABIT = ("2025-01-10", "2025-04-10", "2025-07-10", "2025-10-10")
+
+
+def orders(process, days, **changes):
+    return [process(ocid=f"ocds-5wno2w-CE-{d}-9", awarded=d, released=d, **changes) for d in days]
+
+
+def test_a_place_that_keeps_buying_can_be_late(tmp_path, catalogs, process, write_lines):
+    other = {"description": "Enalapril, Sólido oral, 10 mg", "cpc": None}
+    lines = orders(process, HABIT) + orders(process, ["2026-06-10"], **other)
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
+    assert (place["habit"], place["late"], place["last_on"]) == ("holds", 1, "2026-06-10")
+    late = [e for e in entries_of(tmp_path / "b", "hospitals", place["id"]) if e["late"]]
+    assert [e["id"] for e in late] == [LOSARTAN]
+
+
+def test_a_place_that_stopped_buying_is_not_late(tmp_path, catalogs, process, write_lines):
+    """El Ministerio compra ahora por sus hospitales: sin contratos propios no se deduce nada."""
+    elsewhere = {"buyer": "HOSPITAL DE MUESTRA CAPULI"}
+    lines = orders(process, HABIT) + orders(process, ["2026-06-10"], **elsewhere)
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
+    assert (place["habit"], place["late"], place["last_on"]) == ("quiet", 0, "2025-10-10")
+    (entry,) = entries_of(tmp_path / "b", "hospitals", place["id"])
+    assert entry["every_days"] and entry["due_on"] is None and not entry["late"]
+
+
+def test_when_nearly_everything_is_late_the_habit_changed(
+    tmp_path, catalogs, process, write_lines, medicines
+):
+    named = [m for m in medicines if m.form == "Sólido oral" and "/" not in m.strength][:12]
+    lines = []
+    for i, m in enumerate(named):
+        days = [f"{d[:-2]}{i + 1:02d}" for d in HABIT]
+        changes = {"description": m.name, "cpc": m.cpcs[0]}
+        lines += [process(ocid=f"ocds-5wno2w-CE-{i}-{d}-9", awarded=d, released=d, **changes) for d in days]
+    lines += orders(process, ["2026-06-10"], description="Guantes de examen", cpc="352901")
+    lines += orders(process, ["2026-06-11"], buyer="HOSPITAL DE MUESTRA CAPULI")
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
+    assert (place["habit"], place["usual"], place["overdue"], place["late"]) == ("changed", 12, 12, 0)
+
+
+def test_a_purchase_without_the_strength_counts(tmp_path, catalogs, process, write_lines):
+    """Compró "Paracetamol" a secas: no se sabe cuál, pero ya no se puede decir que no compró."""
+    tablets = {"description": "Paracetamol, Sólido oral, 500 mg", "cpc": None}
+    vague = {"description": "PARACETAMOL", "cpc": None}
+    lines = orders(process, HABIT, **tablets) + orders(process, ["2026-06-10"], **vague)
+    lines += orders(process, ["2026-06-11"], buyer="HOSPITAL DE MUESTRA CAPULI")
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    assert index["reading"]["which_strength"] == 1
+    entries = {e["id"]: e for e in entries_of(tmp_path / "b", "hospitals", "vicente-corral-moscoso")}
+    assert not entries["paracetamol-solido-oral-500-mg"]["late"]
+    assert entries["paracetamol"]["unclear"] and entries["paracetamol"]["last_on"] == "2026-06-10"
+    assert {"id": "paracetamol", "name": "Paracetamol"} in index["generics"]
+    for medicine in ("paracetamol-solido-oral-500-mg", "paracetamol-liquido-parenteral-10-mg-ml"):
+        assert "CE-2026-06-10" in {e["process"] for e in entries_of(tmp_path / "b", "medicines", medicine)}
 
 
 def test_the_cabinet_has_one_place_per_province(built):
