@@ -1,0 +1,44 @@
+[project]
+name = "botica-forecast"
+version = "1.0.0"
+description = "Compras públicas de medicinas del Ecuador: series por hospital y aviso de compras atrasadas"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Diego Francisco Granda Zhingre" }]
+dependencies = ["duckdb>=1.5,<3", "numpy>=2.2,<3", "scikit-learn>=1.7,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.4", "pytest-cov>=6", "ruff>=0.14"]
+
+[project.scripts]
+botica-forecast = "botica.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/botica"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["botica"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+exclude_also = ["if __name__ == .__main__.:"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "N", "PTH"]
+# Textos en español con tildes y comillas; las listas largas de la muestra se leen mejor con split().
+ignore = ["RUF001", "RUF002", "RUF003", "SIM905"]
