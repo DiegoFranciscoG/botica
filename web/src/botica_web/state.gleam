@@ -8,6 +8,7 @@ import botica_core/search
 import botica_web/browser
 import botica_web/picker.{type Choice, type Picker, Choice}
 import botica_web/route.{type Route}
+import botica_web/say
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/http/response.{type Response}
@@ -38,6 +39,7 @@ pub type Model {
     api: String,
     reports: Dict(#(String, String), Tally),
     /// Avisos guardados solo en este navegador, cuando no hay servidor.
+    /// También guarda copia de los que sí se enviaron: la carta los cita con su fecha.
     kept: List(Report),
     tell: Tell,
     ask: Ask,
@@ -73,6 +75,8 @@ pub type Ask {
     name: String,
     document: String,
     contact: String,
+    /// La carta cita lo que ya se sabe: visitas anotadas, última compra y abastecimiento.
+    evidence: Bool,
     copied: Option(Bool),
   )
 }
@@ -99,8 +103,10 @@ pub type Message {
   TellSubmitted
   TellAnswered(Report, Result(Response(String), rsvp.Error(String)))
   TellAgain
+  KeptCleared
   AskHospital(picker.Message)
   AskMedicine(picker.Message)
+  EvidenceChosen(Bool)
   LetterTyped(Field, String)
   PrintPressed
   CopyPressed
@@ -163,7 +169,7 @@ pub fn start(
     reports: dict.new(),
     kept:,
     tell: Tell(nobody, nobody, None, today, Writing),
-    ask: Ask(nobody, nobody, "", "", "", None),
+    ask: Ask(nobody, nobody, "", "", "", True, None),
   )
 }
 
@@ -254,17 +260,25 @@ pub fn update(model: Model, message: Message) -> #(Model, Effect(Message)) {
       telling(model, fn(tell) {
         Tell(..tell, medicine: nobody, outcome: None, status: Writing)
       })
-    AskHospital(message) ->
-      asking(model, fn(ask) {
-        Ask(
-          ..ask,
-          hospital: choose(
-            ask.hospital,
-            message,
-            choices(model, hospital_choices),
-          ),
-        )
-      })
+    KeptCleared -> #(
+      Model(..model, kept: []),
+      browser.write_local(kept_key, "[]"),
+    )
+    AskHospital(message) -> {
+      let #(model, _) =
+        asking(model, fn(ask) {
+          Ask(
+            ..ask,
+            hospital: choose(
+              ask.hospital,
+              message,
+              choices(model, hospital_choices),
+            ),
+          )
+        })
+      load_entries(model)
+    }
+    EvidenceChosen(evidence) -> asking(model, fn(ask) { Ask(..ask, evidence:) })
     AskMedicine(message) ->
       asking(model, fn(ask) {
         Ask(
@@ -353,7 +367,7 @@ fn submit(model: Model) -> #(Model, Effect(Message)) {
         Ok(visited_on) -> {
           let report = Report(hospital:, medicine:, outcome:, visited_on:)
           case model.api {
-            "" -> keep(model, report)
+            "" -> keep(model, report, KeptHere)
             api -> #(
               Model(..model, tell: Tell(..tell, status: Sending)),
               rsvp.post(
@@ -368,15 +382,19 @@ fn submit(model: Model) -> #(Model, Effect(Message)) {
   }
 }
 
-/// Sin servidor, el aviso no sale del navegador.
-fn keep(model: Model, report: Report) -> #(Model, Effect(Message)) {
+/// Guarda la visita en el navegador. Sin servidor, no sale de ahí.
+fn keep(
+  model: Model,
+  report: Report,
+  status: Status,
+) -> #(Model, Effect(Message)) {
   let others =
     list.filter(model.kept, fn(old) {
-      old.hospital != report.hospital || old.medicine != report.medicine
+      Report(..old, outcome: report.outcome) != report
     })
   let kept = [report, ..others]
   #(
-    Model(..model, kept:, tell: Tell(..model.tell, status: KeptHere)),
+    Model(..model, kept:, tell: Tell(..model.tell, status:)),
     browser.write_local(
       kept_key,
       json.to_string(json.array(kept, report.report_to_json)),
@@ -386,7 +404,7 @@ fn keep(model: Model, report: Report) -> #(Model, Effect(Message)) {
 
 fn answered(
   model: Model,
-  _report: Report,
+  report: Report,
   answer: Result(Response(String), rsvp.Error(String)),
 ) -> #(Model, Effect(Message)) {
   let status = case answer {
@@ -404,10 +422,9 @@ fn answered(
         "No llegamos al servidor. Tu aviso sigue escrito aquí: intenta cuando tengas señal.",
       )
   }
-  let model = Model(..model, tell: Tell(..model.tell, status:))
   case status {
-    Sent(tally) -> #(remember(model, tally), effect.none())
-    _ -> #(model, effect.none())
+    Sent(tally) -> keep(remember(model, tally), report, status)
+    _ -> #(Model(..model, tell: Tell(..model.tell, status:)), effect.none())
   }
 }
 
@@ -428,6 +445,10 @@ fn load_entries(model: Model) -> #(Model, Effect(Message)) {
     Loaded(index), route.Medicine(id) ->
       bulletin.find_medicine(index, id)
       |> result.map(fn(m) { #("medicines/" <> id, m.tracked) })
+    // La carta cita la última compra del hospital elegido.
+    Loaded(index), route.Ask(..) ->
+      bulletin.find_hospital(index, model.ask.hospital.id)
+      |> result.map(fn(h) { #("hospitals/" <> h.id, h.tracked) })
     _, _ -> Error(Nil)
   }
   let put = fn(file, load) {
@@ -502,9 +523,10 @@ pub fn hospital_choices(index: Index, query: String) -> List(Choice) {
     6,
     fn(h) { h.name <> " " <> h.city },
     fn(h) {
-      case h.sample {
-        True -> 0
-        False -> 1
+      // Los hospitales del catálogo van antes que los centros y distritos con nombre parecido.
+      case h.network {
+        "" -> 0
+        _ -> 1
       }
     },
   )
@@ -542,11 +564,10 @@ pub fn place(index: Index, hospital: bulletin.Hospital) -> String {
     bulletin.find_province(index, hospital.province)
     |> result.map(fn(p) { p.name })
     |> result.unwrap("")
-  case hospital.sample, hospital.city {
-    True, _ -> "Inventado, para la muestra"
-    False, "" -> province
-    False, city if city == province -> city
-    False, city -> city <> ", " <> province
+  case hospital.city {
+    "" -> province
+    city if city == province -> city
+    city -> city <> ", " <> province
   }
 }
 
@@ -569,6 +590,44 @@ pub fn to_letter(model: Model) -> Letter {
     document: ask.document,
     contact: ask.contact,
     date: model.today,
+    evidence: case ask.evidence {
+      True -> evidence(model)
+      False -> letter.no_evidence
+    },
+  )
+}
+
+/// Lo que se sabe de la medicina y el hospital elegidos en la carta.
+pub fn evidence(model: Model) -> letter.Evidence {
+  let #(hospital, medicine) = #(model.ask.hospital.id, model.ask.medicine.id)
+  let visits =
+    list.filter(model.kept, fn(r) {
+      r.hospital == hospital
+      && r.medicine == medicine
+      && r.outcome != report.Found
+    })
+  let purchase = case dict.get(model.entries, "hospitals/" <> hospital) {
+    Ok(Loaded(entries)) ->
+      list.find(entries, fn(e) { e.id == medicine })
+      |> result.map(fn(e) {
+        letter.Purchase(e.process, e.last_on, say.thousands(e.units))
+      })
+      |> option.from_result
+    _ -> None
+  }
+  let official = case model.index {
+    Loaded(index) ->
+      bulletin.find_hospital(index, hospital)
+      |> result.try(fn(h) { list.last(h.readings) })
+      |> result.map(fn(r) { #(r.percent, say.month(r.month)) })
+      |> option.from_result
+    _ -> None
+  }
+  letter.Evidence(
+    visits: list.map(visits, fn(r) { r.visited_on }) |> list.sort(day.compare),
+    partly: list.any(visits, fn(r) { r.outcome == report.Partial }),
+    purchase:,
+    official:,
   )
 }
 

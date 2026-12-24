@@ -3,6 +3,7 @@
 import botica_core/bulletin.{type Index}
 import botica_core/report.{type Tally}
 import botica_server/bulletin_board
+import botica_server/bulletin_shelf
 import botica_server/config.{type Config}
 import botica_server/janitor
 import botica_server/limiter
@@ -25,7 +26,6 @@ import gleam/string
 import gleam/string_tree
 import mist
 import pog
-import simplifile
 import wisp
 import wisp/wisp_mist
 
@@ -49,10 +49,12 @@ fn hide_state() -> Nil
 
 /// Arranca todo o explica por qué no pudo.
 pub fn start(config: Config) -> Result(Nil, String) {
-  use index <- result.try(read_index(config.site <> "/bulletin/index.json"))
+  let path = config.site <> "/bulletin/index.json"
+  use index <- result.try(bulletin_shelf.read(path))
   let pool = process.new_name("botica_db")
   let limiter_name = process.new_name("botica_limiter")
   let board = process.new_name("botica_board")
+  let shelf = process.new_name("botica_shelf")
   let db = pog.named_connection(pool)
 
   // La base primero: sin tablas no tiene sentido abrir el puerto.
@@ -68,7 +70,7 @@ pub fn start(config: Config) -> Result(Nil, String) {
   let context =
     Context(
       db:,
-      index:,
+      shelf:,
       secret: config.secret,
       site: config.site,
       allowed_origin: config.allowed_origin,
@@ -85,24 +87,12 @@ pub fn start(config: Config) -> Result(Nil, String) {
   supervisor.new(supervisor.OneForOne)
   |> supervisor.add(limiter.supervised(limiter_name, limiter.default_rules))
   |> supervisor.add(bulletin_board.supervised(board))
+  |> supervisor.add(bulletin_shelf.supervised(shelf, db, path, index))
   |> supervisor.add(janitor.supervised(db))
   |> supervisor.add(mist.supervised(web))
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(fn(error) { string.inspect(error) })
-}
-
-fn read_index(path: String) -> Result(Index, String) {
-  use text <- result.try(
-    simplifile.read(path)
-    |> result.map_error(fn(error) {
-      "no se pudo leer " <> path <> ": " <> simplifile.describe_error(error)
-    }),
-  )
-  json.parse(text, bulletin.index_decoder())
-  |> result.map_error(fn(error) {
-    path <> " no es un boletín válido: " <> string.inspect(error)
-  })
 }
 
 fn database(config: Config, pool: process.Name(pog.Message)) -> pog.Config {

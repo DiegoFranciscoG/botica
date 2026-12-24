@@ -1,9 +1,10 @@
 //// Rutas de la API y de los archivos de la página.
 
-import botica_core/bulletin.{type Index}
+import botica_core/bulletin
 import botica_core/day
 import botica_core/report.{type Report}
 import botica_server/bulletin_board
+import botica_server/bulletin_shelf
 import botica_server/clock
 import botica_server/limiter
 import botica_server/privacy.{type Visitor}
@@ -26,7 +27,7 @@ import wisp.{type Request, type Response}
 pub type Context {
   Context(
     db: pog.Connection,
-    index: Index,
+    shelf: Name(bulletin_shelf.Message),
     secret: String,
     site: String,
     allowed_origin: String,
@@ -131,12 +132,13 @@ fn create_report(
 }
 
 fn check(report: Report, context: Context) -> Result(Report, report.Rejection) {
+  let index = bulletin_shelf.take(context.shelf)
   use _ <- result.try(
-    bulletin.find_hospital(context.index, report.hospital)
+    bulletin.find_hospital(index, report.hospital)
     |> result.replace_error(report.UnknownHospital),
   )
   use _ <- result.try(
-    bulletin.find_medicine(context.index, report.medicine)
+    bulletin.find_medicine(index, report.medicine)
     |> result.replace_error(report.UnknownMedicine),
   )
   report.check_visit(report.visited_on, clock.today())

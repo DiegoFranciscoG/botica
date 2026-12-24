@@ -19,7 +19,16 @@ pub fn months_test() {
 
 fn provinces(values) {
   list.map(values, fn(pair: #(String, Float)) {
-    Province(pair.0, pair.0, #(1, 1), #(1, 1), pair.1, 0.0)
+    Province(
+      pair.0,
+      pair.0,
+      #(1, 1),
+      #(1, 1),
+      pair.1,
+      0.0,
+      "2026-06",
+      "lupa-junio",
+    )
   })
 }
 

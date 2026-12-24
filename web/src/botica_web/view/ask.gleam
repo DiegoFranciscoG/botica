@@ -5,7 +5,7 @@ import botica_core/letter
 import botica_web/picker
 import botica_web/state.{
   type Message, type Model, AskHospital, AskMedicine, Contact, CopyPressed,
-  Document, LetterTyped, Name, PrintPressed,
+  Document, EvidenceChosen, LetterTyped, Name, PrintPressed,
 }
 import botica_web/view/parts
 import gleam/list
@@ -55,6 +55,7 @@ pub fn view(model: Model, index: Index) -> List(Element(Message)) {
         field("carta-contacto", "Correo o dirección para la respuesta", [
           input("carta-contacto", ask.contact, "email", Contact),
         ]),
+        known(model),
         html.p([a.class("nota")], [
           html.text(
             "Nada de lo que escribas aquí sale de tu teléfono. Lo que dejes en blanco sale con una raya para llenarlo a mano.",
@@ -105,6 +106,27 @@ pub fn view(model: Model, index: Index) -> List(Element(Message)) {
       ]),
     ]),
   ]
+}
+
+/// Solo aparece si hay algo que contar del hospital y la medicina elegidos.
+fn known(model: Model) -> Element(Message) {
+  case state.evidence(model) == letter.no_evidence {
+    True -> element.none()
+    False ->
+      html.p([a.class("casilla")], [
+        html.input([
+          a.type_("checkbox"),
+          a.id("carta-datos"),
+          a.checked(model.ask.evidence),
+          event.on_check(EvidenceChosen),
+        ]),
+        html.label([a.for("carta-datos")], [
+          html.text(
+            "Contar en la carta lo que ya se sabe: tus visitas anotadas, la última compra y el abastecimiento publicado.",
+          ),
+        ]),
+      ])
+  }
 }
 
 fn field(id: String, label: String, control: List(Element(a))) -> Element(a) {

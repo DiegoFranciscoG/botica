@@ -1,29 +1,36 @@
 //// El boletín: lo que arma `forecast/` y leen el servidor y la página.
 
 import botica_core/day.{type Day}
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option}
 import gleam/string
 
-/// `Sample` marca el boletín de muestra: sus compras y hospitales "de Muestra" son inventados.
+/// `Base` es el que viene en el repositorio: catálogos y cifras oficiales, sin compras todavía.
 pub type Kind {
+  Base
   Real
-  Sample
 }
 
 pub type Index {
   Index(
     kind: Kind,
     generated_on: Day,
-    purchases_to: Day,
+    /// Última vez que se miró si la fuente traía algo nuevo.
+    checked_on: Day,
+    purchases_to: Option(Day),
     horizon_days: Int,
     provinces: List(Province),
     hospitals: List(Hospital),
     medicines: List(Medicine),
+    /// Las compras más nuevas, una por entidad.
+    recent: List(Bought),
     sources: List(Source),
-    model: Model,
+    model: Option(Model),
+    /// Cuántos renglones se leyeron y qué pasó con ellos.
+    reading: Dict(String, Int),
   )
 }
 
@@ -36,6 +43,8 @@ pub type Province {
     tall: #(Int, Int),
     essential: Float,
     vital: Float,
+    month: String,
+    source: String,
   )
 }
 
@@ -46,11 +55,20 @@ pub type Hospital {
     city: String,
     province: String,
     network: String,
-    sample: Bool,
     source: String,
     readings: List(Reading),
     late: Int,
     tracked: Int,
+  )
+}
+
+pub type Bought {
+  Bought(
+    hospital: String,
+    medicine: String,
+    bought_on: Day,
+    units: Int,
+    process: String,
   )
 }
 
@@ -106,9 +124,13 @@ pub type Entry {
   Entry(
     id: String,
     last_on: Day,
-    every_days: Int,
-    due_on: Day,
+    units: Int,
+    /// Número del proceso en el SERCOP.
+    process: String,
     purchases: Int,
+    /// Con menos de tres compras no se sabe cada cuánto repite ni cuándo toca.
+    every_days: Option(Int),
+    due_on: Option(Day),
     late: Bool,
     /// De cada 100 casos parecidos, cuántos siguieron sin compra. Solo si el modelo pasó la prueba.
     risk: Option(Int),
@@ -118,32 +140,50 @@ pub type Entry {
 pub fn index_decoder() -> Decoder(Index) {
   use kind <- decode.field("kind", kind_decoder())
   use generated_on <- decode.field("generated_on", day_decoder())
-  use purchases_to <- decode.field("purchases_to", day_decoder())
+  use checked_on <- decode.field("checked_on", day_decoder())
+  use purchases_to <- decode.field(
+    "purchases_to",
+    decode.optional(day_decoder()),
+  )
   use horizon_days <- decode.field("horizon_days", decode.int)
   use provinces <- decode.field("provinces", decode.list(province_decoder()))
   use hospitals <- decode.field("hospitals", decode.list(hospital_decoder()))
   use medicines <- decode.field("medicines", decode.list(medicine_decoder()))
+  use recent <- decode.field("recent", decode.list(bought_decoder()))
   use sources <- decode.field("sources", decode.list(source_decoder()))
-  use model <- decode.field("model", model_decoder())
+  use model <- decode.field("model", decode.optional(model_decoder()))
+  use reading <- decode.field("reading", decode.dict(decode.string, decode.int))
   decode.success(Index(
     kind:,
     generated_on:,
+    checked_on:,
     purchases_to:,
     horizon_days:,
     provinces:,
     hospitals:,
     medicines:,
+    recent:,
     sources:,
     model:,
+    reading:,
   ))
+}
+
+fn bought_decoder() -> Decoder(Bought) {
+  use hospital <- decode.field("hospital", decode.string)
+  use medicine <- decode.field("medicine", decode.string)
+  use bought_on <- decode.field("bought_on", day_decoder())
+  use units <- decode.field("units", decode.int)
+  use process <- decode.field("process", decode.string)
+  decode.success(Bought(hospital:, medicine:, bought_on:, units:, process:))
 }
 
 fn kind_decoder() -> Decoder(Kind) {
   use text <- decode.then(decode.string)
   case text {
     "real" -> decode.success(Real)
-    "sample" -> decode.success(Sample)
-    _ -> decode.failure(Sample, "Kind")
+    "base" -> decode.success(Base)
+    _ -> decode.failure(Base, "Kind")
   }
 }
 
@@ -172,7 +212,18 @@ fn province_decoder() -> Decoder(Province) {
   use tall <- decode.field("tall", pair_decoder())
   use essential <- decode.field("essential", number_decoder())
   use vital <- decode.field("vital", number_decoder())
-  decode.success(Province(id:, name:, wide:, tall:, essential:, vital:))
+  use month <- decode.field("month", decode.string)
+  use source <- decode.field("source", decode.string)
+  decode.success(Province(
+    id:,
+    name:,
+    wide:,
+    tall:,
+    essential:,
+    vital:,
+    month:,
+    source:,
+  ))
 }
 
 fn hospital_decoder() -> Decoder(Hospital) {
@@ -181,7 +232,6 @@ fn hospital_decoder() -> Decoder(Hospital) {
   use city <- decode.field("city", decode.string)
   use province <- decode.field("province", decode.string)
   use network <- decode.field("network", decode.string)
-  use sample <- decode.field("sample", decode.bool)
   use source <- decode.field("source", decode.string)
   use readings <- decode.field("readings", decode.list(reading_decoder()))
   use late <- decode.field("late", decode.int)
@@ -192,7 +242,6 @@ fn hospital_decoder() -> Decoder(Hospital) {
     city:,
     province:,
     network:,
-    sample:,
     source:,
     readings:,
     late:,
@@ -270,17 +319,21 @@ pub fn entries_decoder() -> Decoder(List(Entry)) {
   decode.list({
     use id <- decode.field("id", decode.string)
     use last_on <- decode.field("last_on", day_decoder())
-    use every_days <- decode.field("every_days", decode.int)
-    use due_on <- decode.field("due_on", day_decoder())
+    use units <- decode.field("units", decode.int)
+    use process <- decode.field("process", decode.string)
     use purchases <- decode.field("purchases", decode.int)
+    use every_days <- decode.field("every_days", decode.optional(decode.int))
+    use due_on <- decode.field("due_on", decode.optional(day_decoder()))
     use late <- decode.field("late", decode.bool)
     use risk <- decode.field("risk", decode.optional(decode.int))
     decode.success(Entry(
       id:,
       last_on:,
+      units:,
+      process:,
+      purchases:,
       every_days:,
       due_on:,
-      purchases:,
       late:,
       risk:,
     ))

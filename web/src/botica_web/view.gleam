@@ -47,7 +47,7 @@ fn inner(model: Model) -> List(Element(Message)) {
     ]
     Loaded(index) ->
       case content(model, index) {
-        Ok(content) -> [home.sample_note(index), ..content]
+        Ok(content) -> [parts.dateline(index, model.today), ..content]
         Error(Nil) -> [lost()]
       }
   }
@@ -73,7 +73,7 @@ fn content(model: Model, index: Index) -> Result(List(Element(Message)), Nil) {
       }
     route.Tell(..) -> Ok(tell.view(model, index))
     route.Ask(..) -> Ok(ask.view(model, index))
-    route.Method -> Ok(method.view(index))
+    route.Method -> Ok(method.view(model, index))
   }
 }
 
@@ -103,10 +103,14 @@ fn header(model: Model) -> Element(a) {
       [html.text(text)],
     )
   }
+  let notice = case model.api {
+    "" -> "Anotar visita"
+    _ -> "Avisar"
+  }
   html.header([a.class("rotulo")], [
     html.a([a.href("#/"), a.class("marca")], [html.text("botica")]),
     html.nav([a.aria_label("Secciones")], [
-      item(route.Tell("", ""), "Avisar", case model.route {
+      item(route.Tell("", ""), notice, case model.route {
         route.Tell(..) -> True
         _ -> False
       }),

@@ -6,6 +6,9 @@
 //// responder, prorrogables por cinco).
 
 import botica_core/day.{type Day}
+import gleam/int
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 pub type Letter {
@@ -17,8 +20,28 @@ pub type Letter {
     document: String,
     contact: String,
     date: Day,
+    /// Lo que se sabe de esa medicina en ese hospital. Vacío si la persona no quiere ponerlo.
+    evidence: Evidence,
   )
 }
+
+pub type Evidence {
+  Evidence(
+    /// Días en que fue a la farmacia y no se la dieron completa, del más viejo al más nuevo.
+    visits: List(Day),
+    /// En alguna de esas visitas sí le dieron una parte.
+    partly: Bool,
+    purchase: Option(Purchase),
+    /// Último abastecimiento publicado del hospital: porcentaje y mes, ya en palabras.
+    official: Option(#(Int, String)),
+  )
+}
+
+pub type Purchase {
+  Purchase(process: String, bought_on: Day, units: String)
+}
+
+pub const no_evidence = Evidence([], False, None, None)
 
 pub const answer_days = 10
 
@@ -30,7 +53,17 @@ pub fn answer_by(letter: Letter) -> Day {
 }
 
 pub fn paragraphs(letter: Letter) -> List(String) {
-  [
+  let known = case background(letter.evidence) {
+    [] -> []
+    sentences -> [string.join(sentences, " ")]
+  }
+  let last = case letter.evidence.purchase {
+    Some(_) ->
+      "3. Si llegó lo comprado en ese proceso, cuánto y en qué fecha, y el estado de la siguiente compra."
+    None ->
+      "3. El número de proceso de la última compra y el estado de la siguiente."
+  }
+  let opening = [
     or_blank(letter.city, 14) <> ", " <> day.to_spanish(letter.date),
     "Gerencia del " <> or_blank(letter.hospital, 30),
     "Yo, "
@@ -40,9 +73,11 @@ pub fn paragraphs(letter: Letter) -> List(String) {
       <> ", con base en el artículo 32 de la Ley Orgánica de Transparencia y Acceso a la Información Pública, pido la siguiente información sobre "
       <> or_blank(letter.medicine, 30)
       <> ":",
+  ]
+  let questions = [
     "1. Cuántas unidades hay hoy en la farmacia y en la bodega del hospital.",
     "2. Desde qué fecha falta, si no hay, y en qué fecha se espera la próxima entrega.",
-    "3. El número de proceso de la última compra y el estado de la siguiente.",
+    last,
     "4. Qué alternativa entrega el hospital a los pacientes mientras tanto.",
     "Pido la respuesta por escrito a "
       <> or_blank(letter.contact, 30)
@@ -50,6 +85,58 @@ pub fn paragraphs(letter: Letter) -> List(String) {
     "Atentamente,",
     or_blank(letter.name, 30),
   ]
+  // Primero lo que pasó y después lo que se pregunta: "ese proceso" ya se nombró.
+  case opening, known {
+    [place, to, request], [_, ..] ->
+      list.flatten([[place, to], known, [request], questions])
+    _, _ -> list.append(opening, questions)
+  }
+}
+
+/// Lo que ya se sabe, en frases que cualquiera puede comprobar.
+fn background(evidence: Evidence) -> List(String) {
+  let visits = case evidence.visits {
+    [] -> []
+    days -> [
+      "Pedí esta medicina en la farmacia del hospital "
+      <> join(list.map(days, fn(d) { "el " <> day.to_spanish(d) }))
+      <> case evidence.partly {
+        True -> " y no me la entregaron completa."
+        False -> " y no había."
+      },
+    ]
+  }
+  let purchase = case evidence.purchase {
+    None -> []
+    Some(p) -> [
+      "La última compra que consta en los datos abiertos del SERCOP es el proceso "
+      <> p.process
+      <> ", del "
+      <> day.to_spanish(p.bought_on)
+      <> ", por "
+      <> p.units
+      <> " unidades.",
+    ]
+  }
+  let official = case evidence.official {
+    None -> []
+    Some(#(percent, month)) -> [
+      "Según el Ministerio de Salud Pública, el abastecimiento de medicinas del hospital era de "
+      <> int.to_string(percent)
+      <> "% en "
+      <> month
+      <> ".",
+    ]
+  }
+  list.flatten([visits, purchase, official])
+}
+
+fn join(parts: List(String)) -> String {
+  case list.reverse(parts) {
+    [] -> ""
+    [only] -> only
+    [last, ..rest] -> string.join(list.reverse(rest), ", ") <> " y " <> last
+  }
 }
 
 pub fn to_text(letter: Letter) -> String {

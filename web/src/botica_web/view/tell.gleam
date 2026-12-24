@@ -6,8 +6,9 @@ import botica_core/report
 import botica_web/picker
 import botica_web/route
 import botica_web/state.{
-  type Message, type Model, DateChosen, KeptHere, OutcomeChosen, Refused,
-  Sending, Sent, TellAgain, TellHospital, TellMedicine, TellSubmitted, Writing,
+  type Message, type Model, DateChosen, KeptCleared, KeptHere, OutcomeChosen,
+  Refused, Sending, Sent, TellAgain, TellHospital, TellMedicine, TellSubmitted,
+  Writing,
 }
 import botica_web/view/parts
 import gleam/list
@@ -24,10 +25,10 @@ pub fn view(model: Model, index: Index) -> List(Element(Message)) {
     KeptHere ->
       done(
         model,
-        "Guardado en este navegador.",
-        "Esta copia no tiene servidor, así que nadie más lo ve. En una con servidor aparecería al juntarse con otros dos avisos.",
+        "Anotado.",
+        "Quedó en este navegador y nadie más lo ve. Si pides explicaciones por escrito, la carta pone la fecha de esta visita.",
       )
-    _ -> [form(model, index)]
+    _ -> [form(model, index), notebook(model, index)]
   }
 }
 
@@ -85,6 +86,7 @@ fn form(model: Model, index: Index) -> Element(Message) {
           [
             html.text(case tell.status {
               Sending -> "Enviando…"
+              _ if model.api == "" -> "Anotarlo"
               _ -> "Contarlo"
             }),
           ],
@@ -96,14 +98,44 @@ fn form(model: Model, index: Index) -> Element(Message) {
           }),
         ]),
         html.p([a.class("nota")], [
-          html.text(
-            "No pedimos quién eres. Lo que contaste se muestra cuando coinciden tres personas, y a las tres semanas deja de contar. ",
-          ),
+          html.text(case model.api {
+            "" ->
+              "Se guarda solo en este navegador, para que tengas la fecha a mano y la carta al hospital la ponga por ti. "
+            _ ->
+              "No pedimos quién eres. Lo que contaste se muestra cuando coinciden tres personas, y a las tres semanas deja de contar. "
+          }),
           parts.link(route.Method, "", "Qué se guarda y qué no"),
         ]),
       ]),
     ],
   )
+}
+
+/// Las visitas guardadas en este navegador, con la forma de borrarlas.
+fn notebook(model: Model, index: Index) -> Element(Message) {
+  case model.kept {
+    [] -> element.none()
+    kept ->
+      html.section([a.class("hoja")], [
+        html.h2([], [html.text("Tus visitas")]),
+        html.ul(
+          [a.class("avisos")],
+          list.map(kept, fn(own) {
+            parts.kept_line(
+              parts.pair_name(index, own.hospital, own.medicine),
+              own,
+              model,
+            )
+          }),
+        ),
+        html.p([a.class("acciones")], [
+          html.button(
+            [a.type_("button"), a.class("placa"), event.on_click(KeptCleared)],
+            [html.text("Borrarlas de este navegador")],
+          ),
+        ]),
+      ])
+  }
 }
 
 fn outcome(tell: state.Tell, value: report.Outcome, text: String) {

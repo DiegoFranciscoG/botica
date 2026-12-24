@@ -8,6 +8,7 @@ import botica_web/route
 import botica_web/say
 import botica_web/state.{type Message, type Model}
 import botica_web/view/parts
+import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
@@ -20,11 +21,11 @@ import lustre/element/html
 // ---------------------------------------------------------------- provincia
 
 pub fn province(index: Index, province: Province) -> List(Element(Message)) {
-  let #(sample, real) =
+  let #(others, hospitals) =
     index.hospitals
     |> list.filter(fn(h) { h.province == province.id })
     |> list.sort(by_reading)
-    |> list.partition(fn(h) { h.sample })
+    |> list.partition(fn(h) { h.network == "" })
   let better =
     list.count(index.provinces, fn(p) { p.essential >. province.essential })
   [
@@ -43,7 +44,9 @@ pub fn province(index: Index, province: Province) -> List(Element(Message)) {
         html.p([], [
           html.text(case better {
             0 ->
-              "Es la provincia mejor abastecida en esenciales, y aun así no llega a la mitad."
+              "Es la provincia mejor abastecida en esenciales, y aun así le faltaba el "
+              <> say.percent(100.0 -. province.essential)
+              <> "%."
             1 -> "Solo una provincia está mejor en esenciales."
             _ ->
               "Hay "
@@ -53,33 +56,31 @@ pub fn province(index: Index, province: Province) -> List(Element(Message)) {
         ]),
         html.p([a.class("nota")], [
           html.text(
-            "Abastecimiento de la dirección provincial del Ministerio de Salud, corte de febrero de 2026. ",
+            "Abastecimiento de la dirección provincial del Ministerio de Salud, corte de "
+            <> say.month(province.month)
+            <> ". ",
           ),
-          parts.source(index, "primicias-provincias"),
+          parts.source(index, province.source),
         ]),
       ]),
     ]),
     html.section([a.class("hoja")], [
       html.h2([], [html.text("Hospitales de " <> province.name)]),
-      hospital_list(real),
-      case sample {
+      hospital_list(hospitals),
+      case others {
         [] -> element.none()
         _ ->
           html.details([], [
             html.summary([], [
-              html.text(
-                "Ver "
-                <> case sample {
-                  [_] -> "el hospital inventado"
-                  _ ->
-                    "los "
-                    <> int.to_string(list.length(sample))
-                    <> " hospitales inventados"
-                }
-                <> " de la muestra",
-              ),
+              html.text(case others {
+                [_] -> "Ver otra entidad que compra medicinas"
+                _ ->
+                  "Ver otras "
+                  <> int.to_string(list.length(others))
+                  <> " entidades que compran medicinas"
+              }),
             ]),
-            hospital_list(sample),
+            hospital_list(others),
           ])
       },
     ]),
@@ -88,7 +89,7 @@ pub fn province(index: Index, province: Province) -> List(Element(Message)) {
 
 fn by_reading(x: Hospital, y: Hospital) -> order.Order {
   int.compare(last_percent(y), last_percent(x))
-  |> order.break_tie(int.compare(y.late, x.late))
+  |> order.break_tie(int.compare(y.tracked, x.tracked))
 }
 
 fn last_percent(hospital: Hospital) -> Int {
@@ -117,11 +118,9 @@ fn hospital_list(hospitals: List(Hospital)) -> Element(a) {
               <> "% en "
               <> say.month(reading.month)
             Error(_), 0 -> "Sin cifra publicada"
+            Error(_), 1 -> "Compra una medicina de la lista"
             Error(_), tracked ->
-              int.to_string(hospital.late)
-              <> " de "
-              <> int.to_string(tracked)
-              <> " compras van tarde"
+              "Compra " <> int.to_string(tracked) <> " medicinas de la lista"
           }),
         ]),
       ])
@@ -175,16 +174,10 @@ pub fn hospital(
                 parts.source(index, hospital.source),
               ]),
             ])
-          Error(_) if hospital.sample ->
-            html.p([], [
-              html.text(
-                "Este hospital no existe. Sirve para enseñar cómo se ve uno con compras cargadas.",
-              ),
-            ])
           Error(_) ->
             html.p([], [
               html.text(
-                "No encontramos ninguna cifra publicada de este hospital. Se puede pedir por escrito, y tienen diez días para contestar.",
+                "No encontramos ningún porcentaje publicado de este lugar. Se puede pedir por escrito, y tienen diez días para contestar.",
               ),
             ])
         },
@@ -192,7 +185,10 @@ pub fn hospital(
           parts.link(
             route.Tell(hospital.id, ""),
             "placa llena",
-            "Contar cómo me fue aquí",
+            case model.api {
+              "" -> "Anotar mi visita"
+              _ -> "Contar cómo me fue aquí"
+            },
           ),
           parts.link(
             route.Ask(hospital.id, ""),
@@ -209,40 +205,72 @@ pub fn hospital(
       fn(pair) { medicine_name(index, pair.1) },
       "Lo que encontró la gente en esta farmacia",
     ),
-    html.section([a.class("hoja")], [
-      parts.stamp(parts.Estimate),
-      html.h2([], [html.text("Compras que ya tocaban")]),
-      parts.purchases(
-        model,
-        "hospitals/" <> hospital.id,
-        fn(id) { medicine_name(index, id) },
-        [no_purchases(index, "de este hospital")],
-      ),
-    ]),
+    purchases(
+      model,
+      index,
+      "hospitals/" <> hospital.id,
+      medicine_name(index, _),
+      newest: "Lo que compró hace poco",
+      due: "Lo que ya le tocaba comprar",
+      whose: "de este hospital",
+    ),
   ]
 }
 
 fn network(hospital: Hospital) -> String {
   case hospital.network {
     "MSP" -> "Ministerio de Salud"
-    "IESS" -> "IESS"
-    "" -> "Hospital inventado"
+    // No está en el catálogo de hospitales: llegó con sus contratos.
+    "" -> "Así consta en el SERCOP"
     other -> other
   }
 }
 
-fn no_purchases(index: Index, whose: String) -> Element(a) {
-  html.p([], [
-    html.text(case index.kind {
-      bulletin.Sample ->
-        "Esta copia de muestra no trae compras "
-        <> whose
-        <> ": inventarlas sería acusar a alguien de algo que no pasó."
-      bulletin.Real ->
-        "No hay suficientes compras "
-        <> whose
-        <> " en los datos abiertos para saber cada cuánto compra."
-    }),
+/// Primero lo que consta en los contratos y después lo que se deduce de ellos.
+fn purchases(
+  model: Model,
+  index: Index,
+  file: String,
+  name: fn(String) -> Element(Message),
+  newest newest: String,
+  due due: String,
+  whose whose: String,
+) -> Element(Message) {
+  use entries <- parts.with_entries(model, file)
+  let late = list.filter(entries, fn(entry) { entry.late })
+  element.fragment([
+    html.section([a.class("hoja")], [
+      parts.stamp(parts.Official),
+      html.h2([], [html.text(newest)]),
+      case entries {
+        [] ->
+          html.p([a.class("nada")], [
+            html.text(case index.kind {
+              bulletin.Base ->
+                "Los contratos todavía no se han leído. Entran solos con la primera revisión."
+              bulletin.Real ->
+                "No hay ninguna compra "
+                <> whose
+                <> " en los contratos públicos de los últimos dos años y medio. Puede haber llegado por otra vía."
+            }),
+          ])
+        _ -> parts.newest(entries, name, model.today)
+      },
+    ]),
+    case late {
+      [] -> element.none()
+      _ ->
+        html.section([a.class("hoja")], [
+          parts.stamp(parts.Estimate),
+          html.h2([], [html.text(due)]),
+          html.p([a.class("aclara")], [
+            html.text(
+              "Pasó el plazo de siempre y no consta otra compra. No quiere decir que falte: puede quedar en bodega o haber llegado por otra vía.",
+            ),
+          ]),
+          parts.overdue(late, name, model.today),
+        ])
+    },
   ])
 }
 
@@ -264,14 +292,17 @@ pub fn medicine(
         parts.heading([html.text(medicine.name <> " " <> medicine.strength)]),
         html.p([], [
           html.text(
-            "Si te toca hoy, pregunta en la farmacia aunque aquí salga que una compra va tarde: puede quedar de la anterior.",
+            "Si te toca hoy, pregunta en la farmacia aunque aquí salga que ya tocaba comprarla: puede quedar de la anterior.",
           ),
         ]),
         html.p([a.class("acciones")], [
           parts.link(
             route.Tell("", medicine.id),
             "placa llena",
-            "Contar si la encontré",
+            case model.api {
+              "" -> "Anotar mi visita"
+              _ -> "Contar si la encontré"
+            },
           ),
           parts.link(
             route.Ask("", medicine.id),
@@ -288,16 +319,15 @@ pub fn medicine(
       fn(pair) { hospital_name(index, pair.0) },
       "Dónde la buscó la gente",
     ),
-    html.section([a.class("hoja")], [
-      parts.stamp(parts.Estimate),
-      html.h2([], [html.text("Hospitales donde ya tocaba comprarla")]),
-      parts.purchases(
-        model,
-        "medicines/" <> medicine.id,
-        fn(id) { hospital_name(index, id) },
-        [no_purchases(index, "de esta medicina")],
-      ),
-    ]),
+    purchases(
+      model,
+      index,
+      "medicines/" <> medicine.id,
+      hospital_name(index, _),
+      newest: "Quién la compró hace poco",
+      due: "Dónde ya tocaba comprarla",
+      whose: "de esta medicina",
+    ),
   ]
 }
 
@@ -310,9 +340,18 @@ fn people(
 ) -> Element(Message) {
   let tallies = dict.values(model.reports) |> list.filter(about)
   let kept = list.filter(model.kept, fn(r) { own(#(r.hospital, r.medicine)) })
+  use <- bool.guard(model.api == "" && kept == [], element.none())
   html.section([a.class("hoja")], [
-    parts.stamp(parts.People),
-    html.h2([], [html.text(title)]),
+    case model.api {
+      "" -> element.none()
+      _ -> parts.stamp(parts.People)
+    },
+    html.h2([], [
+      html.text(case model.api {
+        "" -> "Lo que anotaste"
+        _ -> title
+      }),
+    ]),
     case tallies, kept {
       [], [] ->
         html.p([a.class("nada")], [
@@ -333,7 +372,7 @@ fn people(
               parts.kept_line(
                 name(#(report.hospital, report.medicine)),
                 report,
-                model.today,
+                model,
               )
             }),
           ),

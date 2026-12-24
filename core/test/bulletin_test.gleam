@@ -1,5 +1,6 @@
 import botica_core/bulletin.{Entry, Medicine}
 import botica_core/day
+import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -20,12 +21,12 @@ pub fn entries_test() {
   let assert Ok(on) = day.parse("2026-01-31")
   let assert Ok(due) = day.parse("2026-05-01")
   let text =
-    "[{\"id\":\"a\",\"last_on\":\"2026-01-31\",\"every_days\":90,\"due_on\":\"2026-05-01\",\"purchases\":4,\"late\":true,\"risk\":62},
-      {\"id\":\"b\",\"last_on\":\"2026-01-31\",\"every_days\":90,\"due_on\":\"2026-05-01\",\"purchases\":4,\"late\":false,\"risk\":null}]"
+    "[{\"id\":\"a\",\"last_on\":\"2026-01-31\",\"units\":900,\"process\":\"CE-1\",\"purchases\":4,\"every_days\":90,\"due_on\":\"2026-05-01\",\"late\":true,\"risk\":62},
+      {\"id\":\"b\",\"last_on\":\"2026-01-31\",\"units\":20,\"process\":\"CE-2\",\"purchases\":2,\"every_days\":null,\"due_on\":null,\"late\":false,\"risk\":null}]"
   assert json.parse(text, bulletin.entries_decoder())
     == Ok([
-      Entry("a", on, 90, due, 4, True, Some(62)),
-      Entry("b", on, 90, due, 4, False, None),
+      Entry("a", on, 900, "CE-1", 4, Some(90), Some(due), True, Some(62)),
+      Entry("b", on, 20, "CE-2", 2, None, None, False, None),
     ])
 }
 
@@ -35,11 +36,12 @@ pub fn broken_entries_test() {
   let assert Error(_) = json.parse("{}", bulletin.index_decoder())
 }
 
-fn sample() -> json.Json {
+fn real() -> json.Json {
   let share = json.float
   json.object([
-    #("kind", json.string("sample")),
+    #("kind", json.string("real")),
     #("generated_on", json.string("2026-12-24")),
+    #("checked_on", json.string("2026-12-28")),
     #("purchases_to", json.string("2026-11-08")),
     #("horizon_days", json.int(90)),
     #(
@@ -53,6 +55,8 @@ fn sample() -> json.Json {
           #("essential", share(33.2)),
           // Un porcentaje redondo llega como entero.
           #("vital", json.int(30)),
+          #("month", json.string("2026-06")),
+          #("source", json.string("prensa")),
         ]),
       ]),
     ),
@@ -65,7 +69,6 @@ fn sample() -> json.Json {
           #("city", json.string("Cuenca")),
           #("province", json.string("azuay")),
           #("network", json.string("MSP")),
-          #("sample", json.bool(False)),
           #("source", json.string("prensa")),
           #(
             "readings",
@@ -90,6 +93,18 @@ fn sample() -> json.Json {
           #("form", json.string("Sólido oral")),
           #("strength", json.string("50 mg")),
           #("tracked", json.int(3)),
+        ]),
+      ]),
+    ),
+    #(
+      "recent",
+      json.preprocessed_array([
+        json.object([
+          #("hospital", json.string("h")),
+          #("medicine", json.string("m")),
+          #("bought_on", json.string("2026-11-08")),
+          #("units", json.int(900)),
+          #("process", json.string("CE-1")),
         ]),
       ]),
     ),
@@ -135,13 +150,17 @@ fn sample() -> json.Json {
         ),
       ]),
     ),
+    #(
+      "reading",
+      json.object([#("items", json.int(20)), #("kept", json.int(9))]),
+    ),
   ])
 }
 
 pub fn index_test() {
   let assert Ok(index) =
-    json.parse(json.to_string(sample()), bulletin.index_decoder())
-  assert index.kind == bulletin.Sample
+    json.parse(json.to_string(real()), bulletin.index_decoder())
+  assert index.kind == bulletin.Real
   let assert Ok(province) = bulletin.find_province(index, "azuay")
   assert province.vital == 30.0 && province.wide == #(4, 4)
   let assert Ok(hospital) = bulletin.find_hospital(index, "h")
@@ -150,7 +169,11 @@ pub fn index_test() {
   assert bulletin.medicine_label(medicine) == "Losartán 50 mg"
   let assert Ok(source) = bulletin.find_source(index, "prensa")
   assert source.publisher == "Un diario"
-  assert index.model.published
+  let assert Some(model) = index.model
+  assert model.published
+  assert dict.get(index.reading, "kept") == Ok(9)
+  let assert Some(newest) = index.purchases_to
+  assert index.recent == [bulletin.Bought("h", "m", newest, 900, "CE-1")]
   assert bulletin.find_hospital(index, "otro") == Error(Nil)
 }
 

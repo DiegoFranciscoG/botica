@@ -1,18 +1,22 @@
 //// La página entera sin navegador: se le pasan mensajes y se mira qué dibuja.
 
-import botica_core/bulletin.{type Index}
+import botica_core/bulletin.{
+  type Entry, type Index, Bought, Entry, Hospital, Index, Model as Forecast,
+}
 import botica_core/day
 import botica_core/report.{Confirmed, Missing, Report}
 import botica_web/picker.{Choice, Chosen}
 import botica_web/state.{
-  AskMedicine, HashChanged, IndexArrived, LetterTyped, MeasureChosen, Name,
-  OutcomeChosen, ReportHeard, ReportsArrived, TellAnswered, TellHospital,
-  TellMedicine, TellSubmitted,
+  AskMedicine, EntriesArrived, EvidenceChosen, HashChanged, IndexArrived,
+  KeptCleared, LetterTyped, MeasureChosen, Name, OutcomeChosen, ReportHeard,
+  ReportsArrived, TellAnswered, TellHospital, TellMedicine, TellSubmitted,
 }
 import botica_web/view
+import gleam/dict
 import gleam/http/response
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import lustre
 import lustre/dev/query
@@ -49,6 +53,63 @@ fn open(hash: String, api: String) {
   |> simulate.message(IndexArrived(Ok(index())))
 }
 
+/// El mismo boletín con dos compras de un hospital que no existe. Solo vive en esta prueba.
+fn with_purchases(change: fn(Index) -> Index) -> Index {
+  let base = index()
+  let invented =
+    Hospital("prueba", "Hospital de Prueba", "", "azuay", "", "", [], 1, 2)
+  Index(
+    ..base,
+    kind: bulletin.Real,
+    checked_on: day.add(today(), -3),
+    purchases_to: Some(day.add(today(), -20)),
+    hospitals: [invented, ..base.hospitals],
+    recent: [
+      Bought("prueba", losartan, day.add(today(), -20), 1200, "CE-PRUEBA-1"),
+    ],
+    reading: dict.from_list([#("items", 5000), #("kept", 40)]),
+    model: Some(forecast(False)),
+  )
+  |> change
+}
+
+fn forecast(published: Bool) {
+  Forecast(
+    published:,
+    reasons: ["La ventaja no es clara."],
+    test_from: "2024-03-31",
+    test_to: "2026-06-30",
+    cases: 1500,
+    hospitals: 90,
+    base_rate: 0.6,
+    brier_model: 0.2,
+    brier_rule: 0.21,
+    skill: 0.048,
+    skill_low: 0.01,
+    skill_high: 0.08,
+    calibration_error: 0.02,
+    calibration: [],
+  )
+}
+
+fn entries() -> List(Entry) {
+  let on = day.add(today(), _)
+  [
+    Entry(losartan, on(-20), 1200, "CE-PRUEBA-1", 2, None, None, False, None),
+    Entry(
+      "paracetamol-solido-oral-500-mg",
+      on(-400),
+      90_000,
+      "SIE-PRUEBA-2",
+      5,
+      Some(200),
+      Some(on(-200)),
+      True,
+      Some(70),
+    ),
+  ]
+}
+
 fn text(page) -> String {
   element.to_readable_string(simulate.view(page))
 }
@@ -62,9 +123,12 @@ pub fn the_cabinet_test() {
   let cubbies = query.element(query.class("casilleros"))
   let assert Ok(_) = query.find(in: simulate.view(page), matching: cubbies)
   assert says(page, "Aquí iba el paracetamol.")
-  assert says(page, "Ninguna provincia llega a la mitad.")
+  assert says(page, "Solo Pastaza pasa de la mitad.")
+  assert says(page, "Corte de junio de 2026")
+  assert says(page, "Aquí todavía no hay compras.")
+  assert !says(page, "Lo último que se compró")
   let page = simulate.message(page, MeasureChosen(vital: True))
-  assert says(page, "Solo Chimborazo y Pastaza pasan de la mitad.")
+  assert says(page, "4 provincias pasan de la mitad.")
 }
 
 pub fn while_it_loads_and_when_it_fails_test() {
@@ -80,15 +144,47 @@ pub fn while_it_loads_and_when_it_fails_test() {
   )
 }
 
-pub fn a_real_hospital_never_shows_invented_purchases_test() {
+pub fn before_the_first_reading_nothing_is_made_up_test() {
   let page = open("/hospital/" <> hospital, "")
   assert says(page, "Hospital Vicente Corral Moscoso")
   assert says(page, "44%")
   assert says(page, "Bajó 17 puntos")
-  assert says(page, "inventarlas sería acusar")
-  list.each(index().hospitals, fn(h) {
-    assert h.sample || h.tracked == 0
-  })
+  assert says(page, "Los contratos todavía no se han leído.")
+  assert says(open("/como-sabemos", ""), "todavía no da examen")
+  assert index().kind == bulletin.Base
+  assert list.all(index().hospitals, fn(h) { h.tracked == 0 })
+}
+
+fn open_real(hash: String, index: Index) {
+  open(hash, "") |> simulate.message(IndexArrived(Ok(index)))
+}
+
+pub fn real_purchases_test() {
+  let real = with_purchases(fn(index) { index })
+  let page = open_real("", real)
+  assert says(page, "Compras públicas hasta el 4 de diciembre de 2026.")
+  assert says(page, "Revisadas hace 3 días")
+  assert says(page, "Lo último que se compró")
+  assert says(page, "1.200 unidades, el 4 de diciembre de 2026 (hace 20 días).")
+
+  let page = simulate.message(page, HashChanged("/hospital/prueba"))
+  assert says(page, "Trayendo las compras…")
+  let page =
+    simulate.message(page, EntriesArrived("hospitals/prueba", Ok(entries())))
+  assert says(page, "Lo que compró hace poco")
+  assert says(page, "CE-PRUEBA-1")
+  assert says(page, "Lo que ya le tocaba comprar")
+  assert says(page, "Tocaba otra hace")
+  assert says(page, "de cada 100 casos así")
+  assert says(page, "Así consta en el SERCOP")
+}
+
+pub fn an_old_reading_says_so_test() {
+  let old =
+    with_purchases(fn(index) {
+      Index(..index, checked_on: day.add(today(), -40))
+    })
+  assert says(open_real("", old), "Estas compras pueden estar viejas.")
 }
 
 pub fn an_address_that_does_not_exist_test() {
@@ -123,12 +219,16 @@ pub fn the_report_asks_for_what_is_missing_test() {
 
 pub fn without_a_server_it_stays_here_test() {
   let page = open("/avisar", "") |> fill |> simulate.message(TellSubmitted)
-  assert says(page, "Guardado en este navegador.")
+  assert says(page, "Anotado.")
   assert simulate.model(page).kept
     == [Report(hospital, losartan, Missing, today())]
   let page = simulate.message(page, HashChanged("/hospital/" <> hospital))
-  assert says(page, "Contaste que no había.")
-  assert says(page, "Solo se ve en este navegador")
+  assert says(page, "No había.")
+  assert says(page, "Solo lo ves tú, en este navegador.")
+  let page = simulate.message(page, HashChanged("/avisar"))
+  assert says(page, "Tus visitas")
+  let page = simulate.message(page, KeptCleared)
+  assert !says(page, "Tus visitas")
 }
 
 pub fn with_a_server_test() {
@@ -182,17 +282,41 @@ pub fn the_letter_test() {
   assert says(page, "Yo, Rosa Quizhpi, con cédula ____")
 }
 
+pub fn the_letter_tells_what_is_known_test() {
+  let real = with_purchases(fn(index) { index })
+  let page =
+    open_real("/pedir/prueba/" <> losartan, real)
+    |> simulate.message(EntriesArrived("hospitals/prueba", Ok(entries())))
+  assert says(page, "es el proceso CE-PRUEBA-1, del 4 de diciembre de 2026")
+  assert says(page, "Contar en la carta lo que ya se sabe")
+  let page = simulate.message(page, EvidenceChosen(False))
+  assert !says(page, "CE-PRUEBA-1")
+
+  let page =
+    open("/avisar", "")
+    |> fill
+    |> simulate.message(TellSubmitted)
+    |> simulate.message(HashChanged("/pedir/" <> hospital <> "/" <> losartan))
+  assert says(page, "el 24 de diciembre de 2026 y no había.")
+  assert says(page, "era de 44% en diciembre de 2025")
+}
+
 pub fn the_method_page_admits_its_error_test() {
-  let page = open("/como-sabemos", "")
-  assert says(page, "Le gana a la regla simple por")
-  assert says(page, "compras inventadas")
+  let page = fn(change) { open_real("/como-sabemos", with_purchases(change)) }
+  let failed = page(fn(index) { index })
+  assert says(failed, "no pasó el examen, así que no se muestra")
+  assert says(failed, "La ventaja no es clara.")
+  assert says(failed, "1.500 casos de 90 entidades")
+  assert says(failed, "eran medicinas de la lista oficial")
+  let passed = page(fn(index) { Index(..index, model: Some(forecast(True))) })
+  assert says(passed, "Le gana a la regla simple por 4,8%.")
 }
 
 pub fn searching_test() {
   let find = fn(query) {
     state.search_choices(index(), query) |> list.map(fn(c) { c.text })
   }
-  let assert ["Losartán 50 mg", ..] = find("losartan")
+  assert list.contains(find("losartan"), "Losartán 50 mg")
   let assert ["Manabí", ..] = find("manabi")
   assert list.contains(find("portoviejo"), "Hospital Verdi Cevallos Balda")
 }

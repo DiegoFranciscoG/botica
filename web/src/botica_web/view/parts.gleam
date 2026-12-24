@@ -36,6 +36,27 @@ pub fn link(to: Route, class: String, text: String) -> Element(a) {
   html.a([a.href(route.href(to)), a.class(class)], [html.text(text)])
 }
 
+/// "Losartán 50 mg en Hospital Vicente Corral Moscoso", con sus dos enlaces.
+pub fn pair_name(
+  index: Index,
+  hospital: String,
+  medicine: String,
+) -> Element(a) {
+  let hospital_name =
+    bulletin.find_hospital(index, hospital)
+    |> result.map(fn(h) { h.name })
+    |> result.unwrap(hospital)
+  let medicine_name =
+    bulletin.find_medicine(index, medicine)
+    |> result.map(bulletin.medicine_label)
+    |> result.unwrap(medicine)
+  html.h3([], [
+    link(route.Medicine(medicine), "", medicine_name),
+    html.text(" en "),
+    link(route.Hospital(hospital), "", hospital_name),
+  ])
+}
+
 /// El título de cada página recibe el foco al llegar.
 pub fn heading(children: List(Element(a))) -> Element(a) {
   html.h1([a.tabindex(-1)], children)
@@ -117,20 +138,24 @@ pub fn tally_line(name: Element(a), tally: Tally, today: Day) -> Element(a) {
   ])
 }
 
-pub fn kept_line(name: Element(a), report: Report, today: Day) -> Element(a) {
+/// Una visita de quien está mirando.
+pub fn kept_line(name: Element(a), report: Report, model: Model) -> Element(a) {
   let what = case report.outcome {
-    report.Missing -> "Contaste que no había."
-    report.Partial -> "Contaste que te dieron una parte."
-    report.Found -> "Contaste que sí te la dieron."
+    report.Missing -> "No había."
+    report.Partial -> "Te dieron una parte."
+    report.Found -> "Te la dieron completa."
   }
   html.li([a.class("aviso propio")], [
     name,
     html.p([], [html.text(what)]),
     html.small([], [
       html.text(
-        "Fuiste "
-        <> ago(report.visited_on, today)
-        <> ". Solo se ve en este navegador.",
+        "Fuiste el "
+        <> day.to_spanish(report.visited_on)
+        <> case model.api {
+          "" -> ". Solo lo ves tú, en este navegador."
+          _ -> ". Lo contaste tú."
+        },
       ),
     ]),
   ])
@@ -144,13 +169,52 @@ pub fn ago(then: Day, today: Day) -> String {
   }
 }
 
+// ---------------------------------------------------------------- fecha de los datos
+
+/// Pasados estos días sin una revisión buena, la página avisa que algo dejó de funcionar.
+const stale_after = 15
+
+/// De cuándo son las compras que se están viendo.
+pub fn dateline(index: Index, today: Day) -> Element(a) {
+  let #(strong, text) = case index.kind, index.purchases_to {
+    bulletin.Real, Some(newest) -> {
+      let checked = ago(index.checked_on, today)
+      case day.between(index.checked_on, today) > stale_after {
+        True -> #(
+          "Estas compras pueden estar viejas.",
+          " Llegan hasta el "
+            <> day.to_spanish(newest)
+            <> " y la última revisión que salió bien fue "
+            <> checked
+            <> ".",
+        )
+        False -> #(
+          "Compras públicas hasta el " <> day.to_spanish(newest) <> ".",
+          " Revisadas " <> checked <> "; se revisan solas cada semana.",
+        )
+      }
+    }
+    _, _ -> #(
+      "Aquí todavía no hay compras.",
+      " Entran solas con la primera lectura de los contratos públicos.",
+    )
+  }
+  html.p([a.class("estado")], [
+    html.strong([], [html.text(strong)]),
+    html.text(text),
+  ])
+}
+
 // ---------------------------------------------------------------- compras
 
-pub fn purchases(
+/// Cuántas compras se ven sin abrir el resto.
+const at_a_glance = 6
+
+/// Muestra las compras cuando llegan, o por qué no están.
+pub fn with_entries(
   model: Model,
   file: String,
-  name: fn(String) -> Element(Message),
-  nothing: List(Element(Message)),
+  show: fn(List(Entry)) -> Element(Message),
 ) -> Element(Message) {
   case entries(model, file) {
     Loading -> html.p([a.class("espera")], [html.text("Trayendo las compras…")])
@@ -158,30 +222,7 @@ pub fn purchases(
       html.p([a.class("espera")], [
         html.text("No se pudieron traer las compras. Recarga la página."),
       ])
-    Loaded([]) -> html.div([a.class("nada")], nothing)
-    Loaded(entries) -> {
-      let #(late, on_time) = list.partition(entries, fn(e) { e.late })
-      html.div([], [
-        table(late, name, model.today),
-        case on_time {
-          [] -> element.none()
-          _ ->
-            html.details([], [
-              html.summary([], [
-                html.text("Ver " <> count(list.length(on_time)) <> " a tiempo"),
-              ]),
-              table(on_time, name, model.today),
-            ])
-        },
-      ])
-    }
-  }
-}
-
-fn count(number: Int) -> String {
-  case number {
-    1 -> "la compra que va"
-    _ -> "las " <> int.to_string(number) <> " que van"
+    Loaded(entries) -> show(entries)
   }
 }
 
@@ -192,49 +233,93 @@ pub fn entries(model: Model, file: String) -> Load(List(Entry)) {
   }
 }
 
-fn table(
+/// La última compra de cada una, de la más nueva a la más vieja.
+pub fn newest(
   entries: List(Entry),
   name: fn(String) -> Element(Message),
   today: Day,
 ) -> Element(Message) {
-  case entries {
-    [] -> html.p([a.class("nada")], [html.text("Ninguna compra va tarde.")])
-    _ ->
-      html.ul(
-        [a.class("compras")],
-        list.map(entries, fn(entry) {
-          html.li([], [
-            name(entry.id),
-            html.p([], [html.text(purchase_sentence(entry, today))]),
-            case entry.risk {
-              None -> element.none()
-              Some(risk) ->
-                html.p([a.class("riesgo")], [
-                  html.strong([], [html.text(int.to_string(risk))]),
-                  html.text(
-                    " de cada 100 casos así seguían sin compra tres meses después.",
-                  ),
-                ])
-            },
-          ])
-        }),
-      )
+  let lines =
+    list.sort(entries, fn(x, y) { day.compare(y.last_on, x.last_on) })
+    |> list.map(fn(entry) {
+      html.li([], [
+        name(entry.id),
+        html.p([], [html.text(bought(entry.units, entry.last_on, today))]),
+        html.p([a.class("proceso")], [html.text(entry.process)]),
+      ])
+    })
+  let #(first, rest) = list.split(lines, at_a_glance)
+  element.fragment([
+    html.ul([a.class("compras oficiales")], first),
+    case rest {
+      [] -> element.none()
+      _ ->
+        html.details([], [
+          html.summary([], [
+            html.text(case rest {
+              [_] -> "Ver una más"
+              _ -> "Ver " <> int.to_string(list.length(rest)) <> " más"
+            }),
+          ]),
+          html.ul([a.class("compras oficiales")], rest),
+        ])
+    },
+  ])
+}
+
+pub fn bought(units: Int, on: Day, today: Day) -> String {
+  say.thousands(units)
+  <> case units {
+    1 -> " unidad, el "
+    _ -> " unidades, el "
   }
+  <> day.to_spanish(on)
+  <> " ("
+  <> ago(on, today)
+  <> ")."
+}
+
+/// Las que ya tocaba repetir.
+pub fn overdue(
+  entries: List(Entry),
+  name: fn(String) -> Element(Message),
+  today: Day,
+) -> Element(Message) {
+  html.ul(
+    [a.class("compras")],
+    list.map(entries, fn(entry) {
+      html.li([], [
+        name(entry.id),
+        html.p([], [html.text(purchase_sentence(entry, today))]),
+        case entry.risk {
+          None -> element.none()
+          Some(risk) ->
+            html.p([a.class("riesgo")], [
+              html.strong([], [html.text(int.to_string(risk))]),
+              html.text(
+                " de cada 100 casos así seguían sin compra tres meses después.",
+              ),
+            ])
+        },
+      ])
+    }),
+  )
 }
 
 pub fn purchase_sentence(entry: Entry, today: Day) -> String {
-  let habit =
-    "Se compra cada "
-    <> every(entry.every_days)
-    <> " y la última fue el "
-    <> day.to_spanish(entry.last_on)
-    <> "."
-  case entry.late, day.between(entry.due_on, today) {
-    True, gap if gap > 1 ->
-      habit <> " Tocaba otra hace " <> day.duration(gap) <> "."
-    _, gap if gap < 0 ->
-      habit <> " La próxima tocaría en " <> day.duration(-gap) <> "."
-    _, _ -> habit <> " Toca por estos días."
+  let last = "La última fue el " <> day.to_spanish(entry.last_on) <> "."
+  case entry.every_days, entry.due_on {
+    Some(days), Some(due_on) -> {
+      let habit = "Suele comprar cada " <> every(days) <> ". " <> last
+      case day.between(due_on, today) {
+        gap if entry.late && gap > 1 ->
+          habit <> " Tocaba otra hace " <> day.duration(gap) <> "."
+        gap if gap < 0 ->
+          habit <> " La próxima tocaría en " <> day.duration(-gap) <> "."
+        _ -> habit <> " Toca por estos días."
+      }
+    }
+    _, _ -> last
   }
 }
 

@@ -1,6 +1,7 @@
 import botica_core/bulletin
 import botica_core/day
 import botica_server/bulletin_board
+import botica_server/bulletin_shelf
 import botica_server/clock
 import botica_server/limiter.{type Rules, Rules}
 import botica_server/privacy.{Visitor}
@@ -29,6 +30,9 @@ type App {
 fn app(db: pog.Connection, rules: Rules) -> App {
   let limiter_name = process.new_name("limiter")
   let board = process.new_name("board")
+  let shelf = process.new_name("shelf")
+  let assert Ok(_) =
+    bulletin_shelf.start(shelf, db, "no-hay", support.index(), 60_000)
   let assert Ok(_) = limiter.start(limiter_name, rules)
   let assert Ok(_) = bulletin_board.start(board)
   let assert Ok(_) = simplifile.create_directory_all(site <> "/assets")
@@ -38,7 +42,7 @@ fn app(db: pog.Connection, rules: Rules) -> App {
     board:,
     context: Context(
       db:,
-      index: support.index(),
+      shelf:,
       secret: string.repeat("clave", 8),
       site:,
       allowed_origin: "https://ejemplo.github.io",
@@ -226,5 +230,5 @@ pub fn without_a_database_test() {
 }
 
 pub fn fixture_matches_the_format_test() {
-  assert support.index().kind == bulletin.Sample
+  assert support.index().kind == bulletin.Base
 }

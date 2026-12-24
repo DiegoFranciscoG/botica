@@ -1,6 +1,6 @@
 //// La portada: la percha vacía, el mueble de las provincias y la proporción de lo que falta.
 
-import botica_core/bulletin.{type Index, type Province, Sample}
+import botica_core/bulletin.{type Index, type Province}
 import botica_core/report
 import botica_web/picker
 import botica_web/route
@@ -14,7 +14,6 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/order
-import gleam/result
 import lustre/attribute as a
 import lustre/element.{type Element}
 import lustre/element/html
@@ -32,11 +31,12 @@ pub fn view(model: Model) -> List(Element(Message)) {
     case model.index {
       Loaded(index) ->
         element.fragment([
-          sample_note(index),
+          parts.dateline(index, model.today),
           cabinet(model, index),
           proportion(index),
+          recent(model, index),
           people(model, index),
-          origins(),
+          origins(model),
         ])
       state.Loading ->
         html.p([a.class("espera")], [html.text("Abriendo el mueble…")])
@@ -101,19 +101,6 @@ fn shelf(model: Model) -> Element(Message) {
   ])
 }
 
-pub fn sample_note(index: Index) -> Element(a) {
-  case index.kind {
-    Sample ->
-      html.p([a.class("muestra")], [
-        html.strong([], [html.text("Copia de muestra.")]),
-        html.text(
-          " Los porcentajes son los publicados. Las compras y los hospitales “de Muestra” son inventados.",
-        ),
-      ])
-    bulletin.Real -> element.none()
-  }
-}
-
 // ---------------------------------------------------------------- mueble
 
 fn cabinet(model: Model, index: Index) -> Element(Message) {
@@ -142,7 +129,13 @@ fn cabinet(model: Model, index: Index) -> Element(Message) {
           False ->
             "Cada frasco llega hasta donde llega el abastecimiento de medicinas esenciales, las de las enfermedades más comunes."
         }),
-        html.text(" Corte de febrero de 2026."),
+        html.text(case list.first(index.provinces) {
+          Ok(province) ->
+            " Corte de "
+            <> say.month(province.month)
+            <> ", el último que encontramos."
+          Error(_) -> ""
+        }),
       ]),
     ]),
     html.ul(
@@ -158,10 +151,11 @@ fn cabinet(model: Model, index: Index) -> Element(Message) {
     html.p([a.class("pie-mueble")], [
       parts.stamp(parts.Official),
       html.span([], [
-        html.text(
-          "Matrices de monitoreo del Ministerio de Salud, publicadas por ",
-        ),
-        parts.source(index, "primicias-provincias"),
+        html.text("Informe interno del Ministerio de Salud, publicado por "),
+        case list.first(index.provinces) {
+          Ok(province) -> parts.source(index, province.source)
+          Error(_) -> element.none()
+        },
         html.text(". Las provincias están puestas más o menos como en el mapa."),
       ]),
     ]),
@@ -241,6 +235,38 @@ fn proportion(index: Index) -> Element(Message) {
   )
 }
 
+// ---------------------------------------------------------------- compras
+
+/// Solo existe cuando hay compras leídas.
+fn recent(model: Model, index: Index) -> Element(Message) {
+  case index.recent {
+    [] -> element.none()
+    recent ->
+      html.section([a.class("hoja llegadas")], [
+        parts.stamp(parts.Official),
+        html.h2([], [html.text("Lo último que se compró")]),
+        html.ul(
+          [a.class("compras oficiales")],
+          list.map(recent, fn(one) {
+            html.li([], [
+              parts.pair_name(index, one.hospital, one.medicine),
+              html.p([], [
+                html.text(parts.bought(one.units, one.bought_on, model.today)),
+              ]),
+              html.p([a.class("proceso")], [html.text(one.process)]),
+            ])
+          }),
+        ),
+        html.p([a.class("nota")], [
+          html.text(
+            "Una compra no es una entrega: entre el contrato y la farmacia pueden pasar semanas. ",
+          ),
+          parts.source(index, "sercop-ocds"),
+        ]),
+      ])
+  }
+}
+
 // ---------------------------------------------------------------- gente
 
 fn people(model: Model, index: Index) -> Element(Message) {
@@ -255,23 +281,32 @@ fn people(model: Model, index: Index) -> Element(Message) {
     |> list.sort(fn(x, y) { state.compare_days(y.0, x.0) })
     |> list.take(6)
     |> list.map(fn(pair) { pair.1 })
+  let #(question, why, action) = case model.api {
+    "" -> #(
+      "¿No te la dieron? Anótalo.",
+      "La fecha y lo que te contestaron se olvidan rápido. Anotado queda en tu navegador, nadie más lo ve, y la carta al hospital lo pone por ti.",
+      "Anotar mi visita",
+    )
+    _ -> #(
+      "¿Saliste de la farmacia con la receta entera?",
+      "El Ministerio mide cada varios meses. Quien sabe si hoy hay una medicina es quien acaba de pedirla.",
+      "Contar cómo me fue",
+    )
+  }
   html.section([a.class("ventanilla")], [
     html.div([], [
-      parts.stamp(parts.People),
-      html.h2([], [html.text("¿Saliste de la farmacia con la receta entera?")]),
-      html.p([], [
-        html.text(
-          "El Ministerio publica porcentajes cada varios meses. Quien sabe si hoy hay losartán es quien acaba de pedirlo.",
-        ),
-      ]),
-      parts.link(route.Tell("", ""), "placa llena", "Contar cómo me fue"),
+      case model.api {
+        "" -> element.none()
+        _ -> parts.stamp(parts.People)
+      },
+      html.h2([], [html.text(question)]),
+      html.p([], [html.text(why)]),
+      parts.link(route.Tell("", ""), "placa llena", action),
     ]),
     case confirmed, model.kept, model.api {
       [], [], "" ->
         html.p([a.class("nada")], [
-          html.text(
-            "Esta copia no tiene servidor. Puedes probar el aviso igual: se queda en tu navegador y nadie más lo ve.",
-          ),
+          html.text("Todavía no has anotado ninguna visita."),
         ])
       [], [], _ ->
         html.p([a.class("nada")], [
@@ -285,16 +320,16 @@ fn people(model: Model, index: Index) -> Element(Message) {
           list.append(
             list.map(confirmed, fn(tally) {
               parts.tally_line(
-                pair_name(index, tally.hospital, tally.medicine),
+                parts.pair_name(index, tally.hospital, tally.medicine),
                 tally,
                 model.today,
               )
             }),
             list.map(model.kept |> list.take(3), fn(own) {
               parts.kept_line(
-                pair_name(index, own.hospital, own.medicine),
+                parts.pair_name(index, own.hospital, own.medicine),
                 own,
-                model.today,
+                model,
               )
             }),
           ),
@@ -303,25 +338,9 @@ fn people(model: Model, index: Index) -> Element(Message) {
   ])
 }
 
-fn pair_name(index: Index, hospital: String, medicine: String) -> Element(a) {
-  let hospital_name =
-    bulletin.find_hospital(index, hospital)
-    |> result.map(fn(h) { h.name })
-    |> result.unwrap(hospital)
-  let medicine_name =
-    bulletin.find_medicine(index, medicine)
-    |> result.map(bulletin.medicine_label)
-    |> result.unwrap(medicine)
-  html.h3([], [
-    parts.link(route.Medicine(medicine), "", medicine_name),
-    html.text(" en "),
-    parts.link(route.Hospital(hospital), "", hospital_name),
-  ])
-}
-
 // ---------------------------------------------------------------- de dónde sale
 
-fn origins() -> Element(a) {
+fn origins(model: Model) -> Element(a) {
   html.section([a.class("origenes")], [
     html.h2([], [html.text("Cada dato dice de quién es.")]),
     html.ol([], [
@@ -329,27 +348,31 @@ fn origins() -> Element(a) {
         parts.stamp(parts.Official),
         html.p([], [
           html.text(
-            "Lo dijo el Ministerio o está en un contrato público. Lleva fecha, porque un porcentaje de febrero no cuenta lo que pasa hoy.",
+            "Lo dijo el Ministerio o está en un contrato público. Lleva fecha, porque un porcentaje de hace seis meses no cuenta lo que pasa hoy.",
           ),
         ]),
       ]),
-      html.li([a.class("gente")], [
-        parts.stamp(parts.People),
-        html.p([], [
-          html.text(
-            "Tres personas distintas pasaron por la misma farmacia y contaron lo que les dieron. A las tres semanas deja de contar.",
-          ),
-        ]),
-      ]),
+      case model.api {
+        "" -> element.none()
+        _ ->
+          html.li([a.class("gente")], [
+            parts.stamp(parts.People),
+            html.p([], [
+              html.text(
+                "Tres personas distintas pasaron por la misma farmacia y contaron lo que les dieron. A las tres semanas deja de contar.",
+              ),
+            ]),
+          ])
+      },
       html.li([a.class("calculo")], [
         parts.stamp(parts.Estimate),
         html.p([], [
           html.text(
-            "Si un hospital compraba enalapril cada ocho meses y ya van once, algo pasa. Solo se muestra si acierta más que contar los días.",
+            "Cada cuánto compra un hospital sale de sus contratos anteriores, y de ahí cuándo tocaría la siguiente. Que ya tocara no prueba que falte: dice por dónde preguntar.",
           ),
         ]),
       ]),
     ]),
-    parts.link(route.Method, "seguir", "Ver cómo se calcula y cuánto falla"),
+    parts.link(route.Method, "seguir", "Ver cómo se calcula y qué no sabemos"),
   ])
 }

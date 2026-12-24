@@ -3,37 +3,58 @@
 import botica_core/bulletin.{type Bin, type Index, type Model as Forecast}
 import botica_core/day
 import botica_web/say
-import botica_web/state.{type Message}
+import botica_web/state.{type Message, type Model as Page}
 import botica_web/view/parts
+import gleam/bool
+import gleam/dict
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
 import lustre/attribute as a
 import lustre/element.{type Element}
 import lustre/element/html
 import lustre/element/svg
 
-pub fn view(index: Index) -> List(Element(Message)) {
+pub fn view(page: Page, index: Index) -> List(Element(Message)) {
   [
     html.section([a.class("hoja metodo")], [
       parts.heading([html.text("Cómo sabemos lo que decimos")]),
       stretch("Lo oficial llega tarde y por partes", [
         html.text(
-          "El Ministerio de Salud mide el abastecimiento de sus hospitales, pero no mantiene una página donde consultarlo. Lo que hay aquí viene de informes suyos que publicó la prensa, cada uno con su fecha. Dos medios que citan el mismo corte de diciembre de 2025 dan promedios distintos (54% y cerca de 45%), así que tómalos como una idea del tamaño del problema.",
+          "El Ministerio de Salud mide el abastecimiento de sus hospitales, pero no lo publica en un portal de datos abiertos. Los porcentajes de aquí vienen de informes internos que sacó la prensa: se copian a mano y cada uno lleva su mes. Dos medios que citan el mismo corte de diciembre de 2025 dan promedios distintos (54% y cerca de 45%), así que tómalos como una idea del tamaño del problema.",
         ),
       ]),
-      stretch("La gente cuenta sin decir quién es", [
+      stretch("Las compras se leen solas", [
         html.text(
-          "De cada aviso se guarda el hospital, la medicina, qué pasó y qué día. Para no contar dos veces a la misma persona se guarda también una huella de su conexión, hecha de forma que no se puede deshacer ni comparar entre medicinas. Se borra a las tres semanas. Desde una misma conexión cuentan dos personas como mucho, para que nadie pueda llenar esto solo.",
+          "Cada semana un programa pregunta si hay contratos nuevos en los datos abiertos del SERCOP, que se renuevan más o menos una vez al mes. Si los hay, los lee completos y rehace la página. Si algo sale mal se queda la última lectura buena, y la fecha lo dice.",
         ),
       ]),
+      case page.api {
+        "" ->
+          stretch("Tus visitas son tuyas", [
+            html.text(
+              "Lo que anotas se guarda en tu navegador: el hospital, la medicina, qué pasó y qué día. Nadie más lo ve y puedes borrarlo. El código trae un servidor para juntar lo que cuentan varias personas; esta copia no lo tiene encendido.",
+            ),
+          ])
+        _ ->
+          stretch("La gente cuenta sin decir quién es", [
+            html.text(
+              "De cada aviso se guarda el hospital, la medicina, qué pasó y qué día. Para no contar dos veces a la misma persona se guarda también una huella de su conexión, hecha de forma que no se puede deshacer ni comparar entre medicinas. Se borra a las tres semanas. Desde una misma conexión cuentan dos personas como mucho, para que nadie pueda llenar esto solo.",
+            ),
+          ])
+      },
       stretch("botica mira cada cuánto se compra", [
         html.text(
-          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con eso se sabe cada cuánto repite una compra y cuándo tocaría la siguiente. Después se busca en la historia de todos los hospitales qué pasó en casos parecidos: de ahí sale el “75 de cada 100”. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que ya tocaba.",
+          "Los contratos públicos dicen qué compró cada hospital y cuándo. Con tres compras o más se sabe cada cuánto repite y cuándo tocaría la siguiente. Una compra puede ir tarde y quedar medicina en la bodega; por eso no decimos que falta, decimos que ya tocaba.",
         ),
       ]),
     ]),
-    forecast(index, index.model),
+    case index.model {
+      Some(forecast) -> exam(forecast)
+      None -> no_exam_yet()
+    },
     html.section([a.class("hoja metodo")], [
       html.div([a.class("tramo")], [
         html.h2([], [html.text("Lo que botica no sabe")]),
@@ -55,6 +76,7 @@ pub fn view(index: Index) -> List(Element(Message)) {
           ]),
         ]),
       ]),
+      reading(index),
       html.h2([], [html.text("De dónde sale cada cosa")]),
       html.ul(
         [a.class("fuentes")],
@@ -71,9 +93,15 @@ pub fn view(index: Index) -> List(Element(Message)) {
         html.text(
           "Boletín armado el "
           <> day.to_spanish(index.generated_on)
-          <> ", con compras hasta el "
-          <> day.to_spanish(index.purchases_to)
-          <> ".",
+          <> case index.purchases_to {
+            Some(newest) ->
+              ", con compras hasta el "
+              <> day.to_spanish(newest)
+              <> ". Última revisión: "
+              <> day.to_spanish(index.checked_on)
+              <> "."
+            None -> ", todavía sin compras."
+          },
         ),
       ]),
     ]),
@@ -87,42 +115,98 @@ fn stretch(title: String, text: List(Element(a))) -> Element(a) {
   ])
 }
 
-fn forecast(index: Index, model: Forecast) -> Element(a) {
+/// Qué pasó con cada renglón de los contratos. Lo que se deja fuera también se cuenta.
+fn reading(index: Index) -> Element(a) {
+  let count = fn(key) { dict.get(index.reading, key) |> result.unwrap(0) }
+  let line = fn(number, text) {
+    use <- bool.guard(number == 0, element.none())
+    html.li([], [
+      html.strong([], [html.text(say.thousands(number))]),
+      html.text(" " <> text),
+    ])
+  }
+  case count("kept") {
+    0 -> element.none()
+    kept ->
+      html.div([a.class("tramo")], [
+        html.h2([], [html.text("Qué se leyó en los contratos")]),
+        html.ul([a.class("puntos")], [
+          line(
+            count("items"),
+            "renglones con código de medicina o sin código, de todas las entidades del Estado.",
+          ),
+          line(
+            kept,
+            "eran medicinas de la lista oficial y son los que se usan.",
+          ),
+          line(
+            count("not_in_the_list"),
+            "los compró una entidad de salud y no están en la lista: insumos, servicios u otras medicinas.",
+          ),
+          line(
+            count("which_strength"),
+            "nombran una medicina sin decir la concentración. No se adivina: quedan fuera.",
+          ),
+          line(
+            count("bad_date") + count("no_quantity"),
+            "traían una fecha imposible o venían sin cantidad.",
+          ),
+        ]),
+      ])
+  }
+}
+
+fn no_exam_yet() -> Element(a) {
   html.section([a.class("examen")], [
     html.div([], [
       parts.stamp(parts.Estimate),
-      html.h2([], [
-        html.text(case model.published {
-          True ->
-            "Le gana a la regla simple por "
-            <> say.decimal(model.skill *. 100.0)
-            <> "%."
-          False -> "Todavía no acierta lo suficiente, así que no se muestra."
-        }),
-      ]),
-      case index.kind {
-        bulletin.Sample ->
-          html.p([], [
-            html.strong([], [
-              html.text(
-                "Este resultado es con compras inventadas. Con las reales puede salir otro, y si no pasa el examen el cálculo no se muestra.",
-              ),
-            ]),
-          ])
-        bulletin.Real -> element.none()
-      },
+      html.h2([], [html.text("El cálculo de riesgo todavía no da examen.")]),
       html.p([], [
         html.text(
-          "La regla simple es contar los días de retraso. El examen se hizo con "
-          <> say.thousands(model.cases)
-          <> " casos de "
-          <> int.to_string(model.hospitals)
-          <> " hospitales, de fechas que el cálculo no había visto. La ventaja está entre "
-          <> say.decimal(model.skill_low *. 100.0)
-          <> "% y "
-          <> say.decimal(model.skill_high *. 100.0)
-          <> "%, y es pequeña: sirve para ordenar por dónde preguntar primero, no para asegurar nada.",
+          "Hay un cálculo que estima cuántas compras atrasadas seguirán sin llegar en tres meses. Primero se leen los contratos, después se prueba con fechas que no ha visto, y solo si acierta más que contar los días aparece en la página.",
         ),
+      ]),
+    ]),
+  ])
+}
+
+fn exam(model: Forecast) -> Element(a) {
+  let #(title, meaning) = case model.published {
+    True -> #(
+      "Le gana a la regla simple por "
+        <> say.decimal(model.skill *. 100.0)
+        <> "%.",
+      " Sirve para ordenar por dónde preguntar primero, no para asegurar nada.",
+    )
+    False -> #(
+      "El cálculo de riesgo no pasó el examen, así que no se muestra.",
+      " Se vuelve a examinar solo cada vez que entran contratos nuevos.",
+    )
+  }
+  html.section([a.class("examen")], [
+    html.div([], [
+      parts.stamp(parts.Estimate),
+      html.h2([], [html.text(title)]),
+      html.p([], [
+        html.text(
+          "El cálculo estima cuántas compras atrasadas seguirán sin llegar en tres meses. La regla simple es contar los días de retraso.",
+        ),
+        case model.cases {
+          0 -> element.none()
+          cases ->
+            html.text(
+              " El examen se hizo con "
+              <> say.thousands(cases)
+              <> " casos de "
+              <> say.thousands(model.hospitals)
+              <> " entidades, de fechas que el cálculo no había visto. La diferencia está entre "
+              <> say.decimal(model.skill_low *. 100.0)
+              <> "% y "
+              <> say.decimal(model.skill_high *. 100.0)
+              <> "%.",
+            )
+        },
+        html.text(meaning),
       ]),
       case model.reasons {
         [] -> element.none()
@@ -133,7 +217,10 @@ fn forecast(index: Index, model: Forecast) -> Element(a) {
           )
       },
     ]),
-    calibration(model.calibration),
+    case model.calibration {
+      [] -> element.none()
+      bins -> calibration(bins)
+    },
   ])
 }
 
