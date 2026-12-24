@@ -58,7 +58,8 @@ def test_free_text_counts_only_when_it_points_to_one_medicine():
     assert matcher.match(None, "LOSARTAN 50MG TABLETA") == "c"
     assert matcher.match(None, "PARACETAMOL 500 MG") is None
     assert matcher.match(None, "LOSARTAN 100 MG") is None
-    assert matcher.match(None, "LOSARTAN") is None
+    assert matcher.match(None, "LOSARTAN") == "c"
+    assert matcher.match(None, "PARACETAMOL") is None
     assert matcher.match(None, None) is None
 
 
@@ -77,6 +78,11 @@ def test_unknown_hospital(hospitals):
     [
         ("HOSPITAL GENERAL DOCENTE AMBATO", True),
         ("DIRECCION DISTRITAL 01D01 CUENCA NORTE SALUD", True),
+        ("CENTRO DE SALUD B - CAYAMBE", True),
+        ("DIRECION DISTRITAL 01D08 - SIGSIG - SALUD", True),
+        ("IESS SEGURO DE SALUD CENTRO A.A. TULCAN", True),
+        ("CONSEJO PROVINCIAL DE MANABÍ", False),
+        ("CORPORACION ELECTRICA DEL ECUADOR CELEC EP", False),
         ("GAD MUNICIPAL DE CUENCA", False),
         ("HOSPITAL VETERINARIO MUNICIPAL", False),
         ("EMPRESA ELECTRICA", False),
@@ -89,3 +95,39 @@ def test_who_buys_for_patients(name, expected):
 def test_words():
     assert plain("  Ácido fólico, 5 mg ") == "ACIDO FOLICO 5 MG"
     assert title("HOSPITAL DE MUESTRA CAPULÍ") == "Hospital de Muestra Capulí"
+    assert title("DIRECCION DISTRITAL 11D06- CALVAS-SALUD") == "Dirección Distrital 11D06 Calvas Salud"
+    assert title("CENTRO DE SALUD B - IESS EL TENA") == "Centro de Salud B IESS el Tena"
+
+
+def test_names_from_real_orders(medicines, other_names):
+    """Así llegan escritas en las órdenes del catálogo electrónico, de 2015 a 2025."""
+    matcher = MedicineMatcher(medicines, other_names)
+    nph = "insulina-humana-nph-accion-intermedia-liquido-parenteral-100-ui-ml"
+    fast = "insulina-humana-accion-rapida-liquido-parenteral-100-ui-ml"
+    assert matcher.match(None, "Insulina de acción intermedia (NPH)") == nph
+    assert matcher.match(None, "Insulina humana NPH (acción intermedia)") == nph
+    assert matcher.match(None, "Insulina de acción rápida") == fast
+    glargine = "Insulina glargina, Líquido parenteral, 100 UI/mL, Caja x vial(es) x 10 mL"
+    assert matcher.match(None, glargine) == "insulina-glargina-liquido-parenteral-100-ui-ml"
+    # La orden dice solo "Quetiapina": hay cuatro concentraciones y el código, con punto, decide.
+    assert matcher.match([None, "35260.367686"], "Quetiapina") == "quetiapina-solido-oral-200-mg"
+    assert matcher.match(None, "Quetiapina") is None and matcher.knows("Quetiapina")
+
+
+@pytest.mark.parametrize(
+    ("buyer", "province", "hospital"),
+    [
+        ("HOSPITAL GENERALPROVINCIAL LUIS G DAVILA", "carchi", "luis-gabriel-davila"),
+        ("HOSPITAL DR. GUSTAVO DOMINGUEZ Z.", "santo-domingo", "gustavo-dominguez"),
+        ("HOSPITAL PROVINCIAL DR VERDI CEVALLOS PORTOVIEJO (MANABI)", "manabi", "verdi-cevallos-balda"),
+        ("HOSPITAL DE ESPECIALIDADES - TEODORO MALDONADO CARBO", "guayas", "teodoro-maldonado-carbo"),
+        ('HOSPITAL "CARLOS ANDRADE MARÍN" - IESS', "pichincha", "carlos-andrade-marin"),
+        ("HOSPITAL GUAYAQUIL ABEL GILBERT PONTON", "guayas", "abel-gilbert-ponton"),
+        ("HOSPITAL PROVINCIAL GENERAL ISIDRO AYORA", "loja", "isidro-ayora-loja"),
+        ("HOSPITAL GÍNECO OBSTÉTRICO ISIDRO AYORA", "pichincha", "isidro-ayora-quito"),
+        ("HOSPITAL SAN VICENTE DE PAUL", "el-oro", None),
+        ("HOSPITAL GENERAL MACHALA", "el-oro", None),
+    ],
+)
+def test_buyers_from_real_orders(hospitals, buyer, province, hospital):
+    assert HospitalMatcher(hospitals).match(buyer, province) == hospital

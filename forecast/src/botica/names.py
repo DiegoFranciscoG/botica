@@ -12,11 +12,14 @@ _STRUCTURED = re.compile(
     rf"^(?P<name>.+?)(?:,|\s-|\s)\s*(?P<form>{FORMS}(?:\s*\([^)]*\))?)[,\-\s]+(?P<rest>.+)$"
 )
 _PRESENTATION = re.compile(r",?\s*(?:Caja|Funda|Frasco|Tubo|Sobre|Bolsa|Envase)\b.*$", re.IGNORECASE)
+# Quién compra para pacientes. Los nombres vienen escritos de muchas formas y con faltas.
 _HEALTH = re.compile(
-    r"\b(HOSPITAL|MATERNIDAD|CLINICO QUIRURGICO|CENTRO DE ESPECIALIDADES|INSTITUTO ONCOLOGICO)\b"
-    r"|\bDIRECCION DISTRITAL\b.*\bSALUD\b|\bCOORDINACION ZONAL\b.*\bSALUD\b"
+    r"\b(HOSPITAL\w*|MATERNIDAD|CLINICO\w*|CENTRO DE ESPECIALIDADES|ONCOLOGIC[AO]|DIALISIS|REHABILITACION"
+    r"|CENTRO DE SALUD|CENTRO MEDICO|DISPENSARIO|UNIDAD MEDICA|ATENCION AMBULATORIA|SUBCENTRO"
+    r"|IESS\w*|ISSFA|ISSPOL|SEGURO SOCIAL CAMPESINO|MINISTERIO DE SALUD)\b"
+    r"|\b(DISTRITAL|DISTRITO|ZONAL|PROVINCIAL)\b.*\bSALUD\b|\bSALUD\b.*\b(DISTRITAL|DISTRITO|ZONAL)\b"
 )
-_NOT_HEALTH = re.compile(r"\b(VETERINARI[OA]|MUNICIPAL|BOMBEROS|PETROECUADOR)\b")
+_NOT_HEALTH = re.compile(r"\b(VETERINARI[OA]|MUNICIPAL\w*|BOMBEROS|PETROECUADOR|UNIVERSIDAD)\b")
 
 
 def plain(text: str) -> str:
@@ -30,11 +33,30 @@ def slug(text: str) -> str:
     return plain(text.replace("%", " por ciento ")).lower().replace(" ", "-")
 
 
+_SMALL = {"De", "Del", "La", "Las", "Los", "El", "Y", "A", "Al", "En"}
+_INITIALS = {"Iess", "Issfa", "Isspol", "Msp"}
+_ACCENTED = dict(
+    zip(
+        "Direccion Coordinacion Atencion Rehabilitacion Clinico Clinica Medico Medica Basico Quirurgico "
+        "Quirurgica Pediatrico Oncologico Oncologica Dialisis Dia".split(),
+        "Dirección Coordinación Atención Rehabilitación Clínico Clínica Médico Médica Básico Quirúrgico "
+        "Quirúrgica Pediátrico Oncológico Oncológica Diálisis Día".split(),
+        strict=True,
+    )
+)
+
+
 def title(text: str) -> str:
-    """ "HOSPITAL DE MUESTRA" → "Hospital de Muestra"."""
-    small = {"De", "Del", "La", "Las", "Los", "El", "Y"}
-    first, *rest = text.title().split()
-    return " ".join([first, *(w.lower() if w in small else w for w in rest)])
+    """ "DIRECCION DISTRITAL 11D06- CALVAS-SALUD" → "Dirección Distrital 11D06 Calvas Salud"."""
+    words = re.sub(r"[\s\-_,()\"]+", " ", text).strip().title().split()
+    out = []
+    for i, word in enumerate(words):
+        if word in _INITIALS:
+            word = word.upper()
+        elif i and word in _SMALL:
+            word = word.lower()
+        out.append(_ACCENTED.get(word, word))
+    return " ".join(out)
 
 
 @dataclass(frozen=True)
@@ -67,33 +89,53 @@ def read_medicines(path: Path) -> list[Medicine]:
         ]
 
 
+def read_other_names(path: Path) -> dict[str, str]:
+    """Nombres con que aparecen en las órdenes medicinas que la lista oficial llama de otra forma."""
+    with path.open(encoding="utf-8") as f:
+        return {plain(r["written"]): r["medicine"] for r in csv.DictReader(f)}
+
+
 class MedicineMatcher:
     """Reconoce una medicina por su código CPC oficial y, si no lo tiene, por su descripción.
 
-    La descripción solo cuenta cuando nombre y concentración apuntan a una única medicina: ante la
-    duda el ítem se descarta, porque una compra mal asignada tapa un faltante real.
+    La descripción solo cuenta cuando apunta a una única medicina: por nombre y concentración, o por
+    el nombre solo si la lista tiene una sola presentación. Ante la duda el ítem se descarta, porque
+    una compra mal asignada tapa un faltante real.
     """
 
-    def __init__(self, medicines: Iterable[Medicine]):
+    def __init__(self, medicines: Iterable[Medicine], other_names: dict[str, str] | None = None):
         self._by_cpc: dict[str, str] = {}
         self._by_text: dict[tuple[str, str], set[str]] = {}
+        self._by_name: dict[str, set[str]] = {}
         for m in medicines:
             for cpc in m.cpcs:
                 self._by_cpc[cpc] = m.id
             self._by_text.setdefault((plain(m.name), _dose(m.strength)), set()).add(m.id)
+            self._by_name.setdefault(plain(m.name), set()).add(m.id)
+        for name, medicine in (other_names or {}).items():
+            self._by_name[name] = {medicine}
 
-    def match(self, cpc: str | None, description: str | None) -> str | None:
-        if cpc and cpc in self._by_cpc:
-            return self._by_cpc[cpc]
+    def match(self, codes: Iterable[str | None] | str | None, description: str | None) -> str | None:
+        """`codes` puede ser uno o varios: las órdenes del catálogo traen el oficial con un punto."""
+        for code in [codes] if isinstance(codes, str) else codes or []:
+            if found := self._by_cpc.get((code or "").replace(".", "")):
+                return found
         text = plain(description or "")
         dose = _dose(description or "")
-        if not text or not dose:
+        if not text:
             return None
-        found: set[str] = set()
+        if not dose:
+            named = self._by_name.get(text, set())
+            return next(iter(named)) if len(named) == 1 else None
+        found_ids: set[str] = set()
         for (name, known_dose), ids in self._by_text.items():
             if known_dose == dose and (text == name or text.startswith(name + " ")):
-                found |= ids
-        return found.pop() if len(found) == 1 else None
+                found_ids |= ids
+        return found_ids.pop() if len(found_ids) == 1 else None
+
+    def knows(self, description: str | None) -> bool:
+        """El nombre está en la lista, aunque no se sepa cuál de sus presentaciones es."""
+        return plain(description or "") in self._by_name
 
 
 def _dose(text: str) -> str:

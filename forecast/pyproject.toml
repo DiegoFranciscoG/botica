@@ -40,5 +40,5 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "N", "PTH"]
-# Textos en español con tildes y comillas; las listas largas de la muestra se leen mejor con split().
+# Textos en español con tildes y comillas; las listas largas se leen mejor con split().
 ignore = ["RUF001", "RUF002", "RUF003", "SIM905"]

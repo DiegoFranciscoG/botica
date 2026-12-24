@@ -1,17 +1,22 @@
 """Compras inventadas, con el formato y los defectos de los datos del SERCOP.
 
-Sirven para probar todo sin internet y para la muestra que viene en el repositorio. Los hospitales
-se llaman "de Muestra" y no existen: botica no le atribuye a un hospital real nada inventado.
+Viven solo aquí, con las pruebas: ni la página ni la imagen de Docker las llevan. Los hospitales se
+llaman "de Muestra" y no existen, para no atribuirle a uno real nada inventado.
+
+    python forecast/tests/ejemplo.py CARPETA    arma un boletín de prueba para las pruebas en navegador
 """
 
 import gzip
 import json
 import math
 import random
+import sys
+import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 
-from .names import Medicine
+from botica import bulletin
+from botica.names import Medicine, read_medicines
 
 FIRST = date(2017, 1, 1)
 LAST = date(2026, 11, 8)
@@ -102,8 +107,8 @@ def _process(
     release = min(day + timedelta(days=rng.randrange(20, 200)), LAST)
     release = max(release, day)
     return {
-        "ocid": f"ocds-5wno2w-{code}",
-        "id": f"ocds-5wno2w-{code}-{release}",
+        "ocid": f"ocds-5wno2w-{code}-{n}",
+        "id": f"ocds-5wno2w-{code}-{n}-{release}",
         "date": f"{release}T08:08:12-05:00",
         "tag": ["compiled"],
         "buyer": {"id": buyer_id, "name": name},
@@ -151,3 +156,10 @@ def write(lines: list[dict | str], target: Path) -> Path:
         for line in lines:
             f.write((line if isinstance(line, str) else json.dumps(line, ensure_ascii=False)) + "\n")
     return target
+
+
+if __name__ == "__main__":
+    catalogs = Path(__file__).parents[2] / "catalogs"
+    with tempfile.TemporaryDirectory() as work:
+        lines = write(generate(read_medicines(catalogs / "medicines.csv")), Path(work) / "m.jsonl.gz")
+        bulletin.build([lines], catalogs, Path(sys.argv[1]), date(2026, 12, 24))

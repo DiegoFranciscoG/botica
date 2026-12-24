@@ -1,41 +1,41 @@
 id,name,city,province,network,september_2025,december_2025,reading_source,aliases
-vicente-corral-moscoso,Hospital Vicente Corral Moscoso,Cuenca,azuay,MSP,61,44,primicias-hospitales,HOSPITAL VICENTE CORRAL MOSCOSO|HOSPITAL REGIONAL VICENTE CORRAL
-jose-carrasco-arteaga,Hospital José Carrasco Arteaga,Cuenca,azuay,IESS,,,,HOSPITAL JOSE CARRASCO ARTEAGA
-alfredo-noboa-montenegro,Hospital Alfredo Noboa Montenegro,Guaranda,bolivar,MSP,,,,HOSPITAL ALFREDO NOBOA MONTENEGRO
-homero-castanier-crespo,Hospital Homero Castanier Crespo,Azogues,canar,MSP,39,32,primicias-hospitales,HOSPITAL HOMERO CASTANIER
-luis-gabriel-davila,Hospital Luis Gabriel Dávila,Tulcán,carchi,MSP,,,,HOSPITAL LUIS GABRIEL DAVILA|HOSPITAL LUIS G DAVILA
-general-riobamba,Hospital General de Riobamba,Riobamba,chimborazo,MSP,,,,HOSPITAL PROVINCIAL GENERAL DOCENTE RIOBAMBA|HOSPITAL GENERAL RIOBAMBA|HOSPITAL GENERAL DOCENTE DE RIOBAMBA
-basico-alausi,Hospital Básico de Alausí,Alausí,chimborazo,MSP,,87,ecuador-chequea,HOSPITAL BASICO ALAUSI|HOSPITAL DE ALAUSI
-general-latacunga,Hospital General de Latacunga,Latacunga,cotopaxi,MSP,48,43,primicias-hospitales,HOSPITAL PROVINCIAL GENERAL DE LATACUNGA|HOSPITAL GENERAL LATACUNGA
-teofilo-davila,Hospital Teófilo Dávila,Machala,el-oro,MSP,48,52,primicias-hospitales,HOSPITAL TEOFILO DAVILA
-maria-lorena-serrano,Hospital María Lorena Serrano,El Guabo,el-oro,MSP,40,24,primicias-hospitales,HOSPITAL MARIA LORENA SERRANO
-delfina-torres-de-concha,Hospital Delfina Torres de Concha,Esmeraldas,esmeraldas,MSP,31,37,primicias-hospitales,HOSPITAL DELFINA TORRES DE CONCHA|HOSPITAL GENERAL ESMERALDAS SUR
-oskar-jandl,Hospital Oskar Jandl,San Cristóbal,galapagos,MSP,,,,HOSPITAL OSKAR JANDL
-abel-gilbert-ponton,Hospital Abel Gilbert Pontón,Guayaquil,guayas,MSP,52,40,primicias-hospitales,HOSPITAL ABEL GILBERT PONTON|HOSPITAL DE ESPECIALIDADES GUAYAQUIL DR ABEL GILBERT
-guasmo-sur,Hospital General Guasmo Sur,Guayaquil,guayas,MSP,41,35,primicias-hospitales,HOSPITAL GENERAL GUASMO SUR
-monte-sinai,Hospital General Monte Sinaí,Guayaquil,guayas,MSP,18,19,primicias-hospitales,HOSPITAL GENERAL MONTE SINAI
-enrique-ortega-moreira,Hospital Enrique Ortega Moreira,Durán,guayas,MSP,26,39,primicias-hospitales,HOSPITAL ENRIQUE ORTEGA MOREIRA
-universitario-guayaquil,Hospital Universitario de Guayaquil,Guayaquil,guayas,MSP,39,29,primicias-hospitales,HOSPITAL UNIVERSITARIO DE GUAYAQUIL
-teodoro-maldonado-carbo,Hospital Teodoro Maldonado Carbo,Guayaquil,guayas,IESS,,,,HOSPITAL TEODORO MALDONADO CARBO
-san-vicente-de-paul-ibarra,Hospital San Vicente de Paúl,Ibarra,imbabura,MSP,62,51,primicias-hospitales,HOSPITAL SAN VICENTE DE PAUL
-isidro-ayora-loja,Hospital General Isidro Ayora,Loja,loja,MSP,,,,HOSPITAL GENERAL ISIDRO AYORA|HOSPITAL ISIDRO AYORA DE LOJA
-martin-icaza,Hospital Martín Icaza,Babahoyo,los-rios,MSP,36,52,primicias-hospitales,HOSPITAL MARTIN ICAZA
-rodriguez-zambrano,Hospital Rodríguez Zambrano,Manta,manabi,MSP,32,27,primicias-hospitales,HOSPITAL RODRIGUEZ ZAMBRANO
-miguel-hilario-alcivar,Hospital Miguel Hilario Alcívar,Bahía de Caráquez,manabi,MSP,44,39,primicias-hospitales,HOSPITAL MIGUEL HILARIO ALCIVAR
-verdi-cevallos-balda,Hospital Verdi Cevallos Balda,Portoviejo,manabi,MSP,,,,HOSPITAL VERDI CEVALLOS BALDA
-general-macas,Hospital General de Macas,Macas,morona-santiago,MSP,,,,HOSPITAL GENERAL MACAS|HOSPITAL PROVINCIAL GENERAL DE MACAS
-jose-maria-velasco-ibarra,Hospital José María Velasco Ibarra,Tena,napo,MSP,59,36,primicias-hospitales,HOSPITAL JOSE MARIA VELASCO IBARRA
-francisco-de-orellana,Hospital General Francisco de Orellana,Francisco de Orellana,orellana,MSP,,,,HOSPITAL GENERAL FRANCISCO DE ORELLANA
-general-puyo,Hospital General Puyo,Puyo,pastaza,MSP,,,,HOSPITAL GENERAL PUYO|HOSPITAL PROVINCIAL GENERAL PUYO
-eugenio-espejo,Hospital Eugenio Espejo,Quito,pichincha,MSP,51,41,primicias-hospitales,HOSPITAL DE ESPECIALIDADES EUGENIO ESPEJO|HOSPITAL EUGENIO ESPEJO
-baca-ortiz,Hospital Pediátrico Baca Ortiz,Quito,pichincha,MSP,64,52,primicias-hospitales,HOSPITAL PEDIATRICO BACA ORTIZ|HOSPITAL BACA ORTIZ
-pablo-arturo-suarez,Hospital Pablo Arturo Suárez,Quito,pichincha,MSP,49,40,primicias-hospitales,HOSPITAL PABLO ARTURO SUAREZ
-enrique-garces,Hospital General Enrique Garcés,Quito,pichincha,MSP,,,,HOSPITAL GENERAL ENRIQUE GARCES
-isidro-ayora-quito,Hospital Gineco Obstétrico Isidro Ayora,Quito,pichincha,MSP,,85,ecuador-chequea,HOSPITAL GINECO OBSTETRICO ISIDRO AYORA
-carlos-andrade-marin,Hospital Carlos Andrade Marín,Quito,pichincha,IESS,,,,HOSPITAL CARLOS ANDRADE MARIN
-liborio-panchana,Hospital Liborio Panchana Sotomayor,Santa Elena,santa-elena,MSP,30,45,primicias-hospitales,HOSPITAL LIBORIO PANCHANA
-gustavo-dominguez,Hospital Gustavo Domínguez Zambrano,Santo Domingo,santo-domingo,MSP,27,19,primicias-hospitales,HOSPITAL GUSTAVO DOMINGUEZ
-general-santo-domingo,Hospital General Santo Domingo,Santo Domingo,santo-domingo,MSP,31,35,primicias-hospitales,HOSPITAL GENERAL SANTO DOMINGO
-marco-vinicio-iza,Hospital Marco Vinicio Iza,Nueva Loja,sucumbios,MSP,,,,HOSPITAL MARCO VINICIO IZA
-docente-ambato,Hospital General Docente Ambato,Ambato,tungurahua,MSP,67,57,primicias-hospitales,HOSPITAL PROVINCIAL GENERAL DOCENTE AMBATO|HOSPITAL REGIONAL DOCENTE AMBATO|HOSPITAL GENERAL DOCENTE AMBATO
-julius-doepfner,Hospital General Julius Doepfner,Zamora,zamora-chinchipe,MSP,,,,HOSPITAL JULIUS DOEPFNER|HOSPITAL JULIUS DOEFNER
+vicente-corral-moscoso,Hospital Vicente Corral Moscoso,Cuenca,azuay,MSP,61,44,primicias-hospitales,CORRAL MOSCOSO
+jose-carrasco-arteaga,Hospital José Carrasco Arteaga,Cuenca,azuay,IESS,,,,CARRASCO ARTEAGA
+alfredo-noboa-montenegro,Hospital Alfredo Noboa Montenegro,Guaranda,bolivar,MSP,,,,ALFREDO NOBOA
+homero-castanier-crespo,Hospital Homero Castanier Crespo,Azogues,canar,MSP,39,32,primicias-hospitales,HOMERO CASTANIER
+luis-gabriel-davila,Hospital Luis Gabriel Dávila,Tulcán,carchi,MSP,,,,LUIS G DAVILA|LUIS GABRIEL DAVILA|LUIS DAVILA
+general-riobamba,Hospital General de Riobamba,Riobamba,chimborazo,MSP,,,,GENERAL DOCENTE RIOBAMBA|GENERAL DOCENTE DE RIOBAMBA|HOSPITAL PROVINCIAL GENERAL DOCENTE RIOBAMBA|POLICLINICO RIOBAMBA
+basico-alausi,Hospital Básico de Alausí,Alausí,chimborazo,MSP,,87,ecuador-chequea,HOSPITAL BASICO ALAUSI|HOSPITAL DE ALAUSI|HOSPITAL ALAUSI
+general-latacunga,Hospital General de Latacunga,Latacunga,cotopaxi,MSP,48,43,primicias-hospitales,PROVINCIAL GENERAL LATACUNGA|PROVINCIAL GENERAL DE LATACUNGA|HOSPITAL PROVINCIAL DE COTOPAXI
+teofilo-davila,Hospital Teófilo Dávila,Machala,el-oro,MSP,48,52,primicias-hospitales,TEOFILO DAVILA
+maria-lorena-serrano,Hospital María Lorena Serrano,El Guabo,el-oro,MSP,40,24,primicias-hospitales,MARIA LORENA SERRANO
+delfina-torres-de-concha,Hospital Delfina Torres de Concha,Esmeraldas,esmeraldas,MSP,31,37,primicias-hospitales,DELFINA TORRES|HOSPITAL GENERAL ESMERALDAS SUR
+oskar-jandl,Hospital Oskar Jandl,San Cristóbal,galapagos,MSP,,,,OSKAR JANDL|OSCAR JANDL
+abel-gilbert-ponton,Hospital Abel Gilbert Pontón,Guayaquil,guayas,MSP,52,40,primicias-hospitales,GILBERT PONTON|GILBERTH PONTON|ABEL GILBERT
+guasmo-sur,Hospital General Guasmo Sur,Guayaquil,guayas,MSP,41,35,primicias-hospitales,GUASMO SUR
+monte-sinai,Hospital General Monte Sinaí,Guayaquil,guayas,MSP,18,19,primicias-hospitales,MONTE SINAI
+enrique-ortega-moreira,Hospital Enrique Ortega Moreira,Durán,guayas,MSP,26,39,primicias-hospitales,ORTEGA MOREIRA
+universitario-guayaquil,Hospital Universitario de Guayaquil,Guayaquil,guayas,MSP,39,29,primicias-hospitales,HOSPITAL UNIVERSITARIO DE GUAYAQUIL|HOSPITAL UNIVERSITARIO GUAYAQUIL
+teodoro-maldonado-carbo,Hospital Teodoro Maldonado Carbo,Guayaquil,guayas,IESS,,,,TEODORO MALDONADO
+san-vicente-de-paul-ibarra,Hospital San Vicente de Paúl,Ibarra,imbabura,MSP,62,51,primicias-hospitales,SAN VICENTE DE PAUL
+isidro-ayora-loja,Hospital General Isidro Ayora,Loja,loja,MSP,,,,ISIDRO AYORA
+martin-icaza,Hospital Martín Icaza,Babahoyo,los-rios,MSP,36,52,primicias-hospitales,MARTIN ICAZA
+rodriguez-zambrano,Hospital Rodríguez Zambrano,Manta,manabi,MSP,32,27,primicias-hospitales,RODRIGUEZ ZAMBRANO
+miguel-hilario-alcivar,Hospital Miguel Hilario Alcívar,Bahía de Caráquez,manabi,MSP,44,39,primicias-hospitales,MIGUEL HILARIO ALCIVAR|MIGUEL H ALCIVAR
+verdi-cevallos-balda,Hospital Verdi Cevallos Balda,Portoviejo,manabi,MSP,,,,VERDI CEVALLOS
+general-macas,Hospital General de Macas,Macas,morona-santiago,MSP,,,,HOSPITAL GENERAL MACAS|PROVINCIAL GENERAL DE MACAS|HOSPITAL GENERAL DE MACAS
+jose-maria-velasco-ibarra,Hospital José María Velasco Ibarra,Tena,napo,MSP,59,36,primicias-hospitales,VELASCO IBARRA
+francisco-de-orellana,Hospital General Francisco de Orellana,Francisco de Orellana,orellana,MSP,,,,FRANCISCO DE ORELLANA
+general-puyo,Hospital General Puyo,Puyo,pastaza,MSP,,,,HOSPITAL GENERAL PUYO|PROVINCIAL GENERAL PUYO|HOSPITAL PUYO|HOSPITAL PROVINCIAL PUYO
+eugenio-espejo,Hospital Eugenio Espejo,Quito,pichincha,MSP,51,41,primicias-hospitales,EUGENIO ESPEJO
+baca-ortiz,Hospital Pediátrico Baca Ortiz,Quito,pichincha,MSP,64,52,primicias-hospitales,BACA ORTIZ
+pablo-arturo-suarez,Hospital Pablo Arturo Suárez,Quito,pichincha,MSP,49,40,primicias-hospitales,PABLO ARTURO SUAREZ
+enrique-garces,Hospital General Enrique Garcés,Quito,pichincha,MSP,,,,ENRIQUE GARCES
+isidro-ayora-quito,Hospital Gineco Obstétrico Isidro Ayora,Quito,pichincha,MSP,,85,ecuador-chequea,ISIDRO AYORA
+carlos-andrade-marin,Hospital Carlos Andrade Marín,Quito,pichincha,IESS,,,,ANDRADE MARIN
+liborio-panchana,Hospital Liborio Panchana Sotomayor,Santa Elena,santa-elena,MSP,30,45,primicias-hospitales,LIBORIO PANCHANA
+gustavo-dominguez,Hospital Gustavo Domínguez Zambrano,Santo Domingo,santo-domingo,MSP,27,19,primicias-hospitales,GUSTAVO DOMINGUEZ
+general-santo-domingo,Hospital General Santo Domingo,Santo Domingo,santo-domingo,MSP,31,35,primicias-hospitales,HOSPITAL GENERAL SANTO DOMINGO|HOSPITAL SANTO DOMINGO
+marco-vinicio-iza,Hospital Marco Vinicio Iza,Nueva Loja,sucumbios,MSP,,,,MARCO VINICIO IZA
+docente-ambato,Hospital General Docente Ambato,Ambato,tungurahua,MSP,67,57,primicias-hospitales,DOCENTE AMBATO|GENERAL DOCENTE DE AMBATO
+julius-doepfner,Hospital General Julius Doepfner,Zamora,zamora-chinchipe,MSP,,,,JULIUS DOEPFNER|JULIUS DOEFNER

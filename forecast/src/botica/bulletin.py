@@ -1,4 +1,8 @@
-"""Arma el boletín: los archivos JSON que leen la página y el servidor."""
+"""Arma el boletín: los archivos JSON que leen la página y el servidor.
+
+Hay dos: el `base`, que viene en el repositorio y solo lleva los catálogos y las cifras oficiales, y
+el `real`, que suma las compras públicas. Ninguno lleva datos de ejemplo.
+"""
 
 import csv
 import json
@@ -10,11 +14,24 @@ from pathlib import Path
 import numpy as np
 
 from . import model
-from .names import HospitalMatcher, MedicineMatcher, read_hospitals, read_medicines, title
-from .ocds import Reading, read
+from .names import (
+    Hospital,
+    HospitalMatcher,
+    Medicine,
+    MedicineMatcher,
+    read_hospitals,
+    read_medicines,
+    read_other_names,
+    title,
+)
+from .ocds import Purchase, Reading, read
 from .series import DUE_RATIO, FEATURES, HORIZON, Panel, Series, quarter_cuts, stack
 
-VERSION = 1
+VERSION = 2
+# Con menos compras no se puede saber cada cuánto repite.
+MIN_PURCHASES = 3
+# Cuántas compras recientes lleva la portada, una por entidad.
+RECENT = 6
 
 
 def _rows(path: Path) -> list[dict]:
@@ -27,28 +44,155 @@ def _dump(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
-def _entry(panel: Panel, i: int, risk: np.ndarray | None) -> dict:
-    every = round(float(panel.column("every")[i]))
-    last_on = panel.last_on[i].astype(object)
+def _latest(purchases: list[Purchase]) -> dict[tuple[str, str], Purchase]:
+    """La última compra de cada pareja; el mismo día, la más grande."""
+    last: dict[tuple[str, str], Purchase] = {}
+    for p in purchases:
+        kept = last.get((p.hospital, p.medicine))
+        if kept is None or (p.bought_on, p.units) > (kept.bought_on, kept.units):
+            last[p.hospital, p.medicine] = p
+    return last
+
+
+def _recent(last: dict[tuple[str, str], Purchase]) -> list[dict]:
+    seen: dict[str, dict] = {}
+    for p in sorted(last.values(), key=lambda p: (p.bought_on, p.units), reverse=True):
+        if p.hospital not in seen:
+            seen[p.hospital] = {
+                "hospital": p.hospital,
+                "medicine": p.medicine,
+                "bought_on": p.bought_on.isoformat(),
+                "units": round(p.units),
+                "process": p.process,
+            }
+        if len(seen) == RECENT:
+            break
+    return list(seen.values())
+
+
+def _entry(panel: Panel, i: int, risk: np.ndarray | None, last: Purchase) -> dict:
+    purchases = int(panel.column("purchases")[i])
     ratio = float(panel.column("ratio")[i])
     entry = {
-        "last_on": last_on.isoformat(),
-        "every_days": every,
-        "due_on": (last_on + timedelta(days=every)).isoformat(),
-        "purchases": int(panel.column("purchases")[i]),
-        "late": ratio >= 1,
+        "last_on": last.bought_on.isoformat(),
+        "units": round(last.units),
+        "process": last.process,
+        "purchases": purchases,
+        "every_days": None,
+        "due_on": None,
+        "late": False,
         "risk": None,
     }
-    if risk is not None and ratio >= DUE_RATIO:
-        entry["risk"] = int(round(float(risk[i]) * 20) * 5)
+    if purchases >= MIN_PURCHASES:
+        every = round(float(panel.column("every")[i]))
+        started = panel.last_on[i].astype(object)
+        entry |= {
+            "every_days": every,
+            "due_on": (started + timedelta(days=every)).isoformat(),
+            "late": ratio >= 1,
+        }
+        if risk is not None and ratio >= DUE_RATIO:
+            entry["risk"] = int(round(float(risk[i]) * 20) * 5)
     return entry
 
 
-def build(files: list[Path], catalogs: Path, target: Path, kind: str, today: date) -> dict:
+def _place(h: Hospital, entries: list[dict]) -> dict:
+    return {
+        "id": h.id,
+        "name": h.name,
+        "city": h.city,
+        "province": h.province,
+        "network": h.network,
+        "source": h.reading_source,
+        "readings": [{"month": m, "percent": p} for m, p in h.readings],
+        "late": sum(e["late"] for e in entries),
+        "tracked": len(entries),
+    }
+
+
+def _index(
+    catalogs: Path,
+    hospitals: list[Hospital],
+    medicines: list[Medicine],
+    by_hospital: dict[str, list],
+    by_medicine: dict[str, list],
+    today: date,
+) -> dict:
+    return {
+        "version": VERSION,
+        "kind": "base",
+        "generated_on": today.isoformat(),
+        "checked_on": today.isoformat(),
+        "purchases_to": None,
+        "horizon_days": HORIZON,
+        "provinces": [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "wide": [int(r["wide_column"]), int(r["wide_row"])],
+                "tall": [int(r["tall_column"]), int(r["tall_row"])],
+                "essential": float(r["essential"]),
+                "vital": float(r["vital"]),
+                "month": r["month"],
+                "source": r["source"],
+            }
+            for r in _rows(catalogs / "provinces.csv")
+        ],
+        "hospitals": [_place(h, by_hospital[h.id]) for h in hospitals],
+        "medicines": [
+            {
+                "id": m.id,
+                "name": m.name,
+                "form": m.form,
+                "strength": m.strength,
+                "tracked": len(by_medicine[m.id]),
+            }
+            for m in medicines
+        ],
+        "recent": [],
+        "sources": _rows(catalogs / "sources.csv"),
+        "model": None,
+        "reading": {},
+        "files": {},
+    }
+
+
+def save_index(target: Path, index: dict) -> None:
+    """Se escribe aparte y se cambia de un golpe: nadie llega a leer un índice a medias."""
+    _dump(target / "index.nuevo", index)
+    (target / "index.nuevo").replace(target / "index.json")
+
+
+def _write(target: Path, index: dict, by_hospital: dict[str, list], by_medicine: dict[str, list]) -> dict:
+    for folder in ("hospitals", "medicines"):
+        shutil.rmtree(target / folder, ignore_errors=True)
+
+    def order(e: dict) -> tuple:
+        return (-(e["risk"] or 0), not e["late"], e["due_on"] or "9", e["id"])
+
+    for folder, groups in (("hospitals", by_hospital), ("medicines", by_medicine)):
+        for key, entries in groups.items():
+            if entries:
+                _dump(target / folder / f"{key}.json", sorted(entries, key=order))
+    # El índice va al final: quien lo lee encuentra ya listos los archivos que nombra.
+    save_index(target, index)
+    return index
+
+
+def base(catalogs: Path, target: Path, today: date) -> dict:
+    """El boletín sin compras: lo que se sabe antes de la primera lectura de contratos."""
+    medicines = read_medicines(catalogs / "medicines.csv")
+    hospitals = read_hospitals(catalogs / "hospitals.csv")
+    none: dict[str, list] = defaultdict(list)
+    return _write(target, _index(catalogs, hospitals, medicines, none, none, today), {}, {})
+
+
+def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
     """Lee las compras, prueba el modelo y escribe el boletín en `target`. Devuelve el índice."""
     medicines = read_medicines(catalogs / "medicines.csv")
     hospitals = read_hospitals(catalogs / "hospitals.csv")
-    reading: Reading = read(files, MedicineMatcher(medicines), HospitalMatcher(hospitals))
+    others = read_other_names(catalogs / "other_names.csv")
+    reading: Reading = read(files, MedicineMatcher(medicines, others), HospitalMatcher(hospitals))
     if not reading.purchases:
         raise SystemExit("No se encontró ninguna compra de medicinas en los archivos.")
     series = Series(reading.purchases)
@@ -65,93 +209,30 @@ def build(files: list[Path], catalogs: Path, target: Path, kind: str, today: dat
     if report.published:
         risk = model.Forecaster().fit(history.take(history.due)).predict(now)
 
+    last = _latest(reading.purchases)
     by_hospital: dict[str, list] = defaultdict(list)
     by_medicine: dict[str, list] = defaultdict(list)
     for i in range(len(now)):
-        entry = _entry(now, i, risk)
-        by_hospital[now.hospitals[i]].append({"id": now.medicines[i], **entry})
-        by_medicine[now.medicines[i]].append({"id": now.hospitals[i], **entry})
+        pair = (now.hospitals[i], now.medicines[i])
+        entry = _entry(now, i, risk, last[pair])
+        by_hospital[pair[0]].append({"id": pair[1], **entry})
+        by_medicine[pair[1]].append({"id": pair[0], **entry})
 
     known = {h.id for h in hospitals}
-    places = [
-        {
-            "id": h.id,
-            "name": h.name,
-            "city": h.city,
-            "province": h.province,
-            "network": h.network,
-            "sample": False,
-            "source": h.reading_source,
-            "readings": [{"month": m, "percent": p} for m, p in h.readings],
-            "late": sum(e["late"] for e in by_hospital[h.id]),
-            "tracked": len(by_hospital[h.id]),
-        }
-        for h in hospitals
+    found = [
+        Hospital(key, title(name) if name.isupper() else name, "", province, "", (), "", ())
+        for key, (name, province) in sorted(reading.new_hospitals.items())
+        if key in by_hospital and key not in known
     ]
-    for key, (name, province) in sorted(reading.new_hospitals.items()):
-        if key in by_hospital and key not in known:
-            places.append(
-                {
-                    "id": key,
-                    "name": title(name) if name.isupper() else name,
-                    "city": "",
-                    "province": province,
-                    "network": "",
-                    "sample": kind == "sample",
-                    "source": "",
-                    "readings": [],
-                    "late": sum(e["late"] for e in by_hospital[key]),
-                    "tracked": len(by_hospital[key]),
-                }
-            )
-
-    index = {
-        "version": VERSION,
-        "kind": kind,
-        "generated_on": today.isoformat(),
+    index = _index(catalogs, hospitals + found, medicines, by_hospital, by_medicine, today)
+    index |= {
+        "kind": "real",
         "purchases_to": series.last_day.isoformat(),
-        "horizon_days": HORIZON,
-        "provinces": [
-            {
-                "id": r["id"],
-                "name": r["name"],
-                "wide": [int(r["wide_column"]), int(r["wide_row"])],
-                "tall": [int(r["tall_column"]), int(r["tall_row"])],
-                "essential": float(r["essential"]),
-                "vital": float(r["vital"]),
-            }
-            for r in _rows(catalogs / "provinces.csv")
-        ],
-        "hospitals": places,
-        "medicines": [
-            {
-                "id": m.id,
-                "name": m.name,
-                "form": m.form,
-                "strength": m.strength,
-                "tracked": len(by_medicine[m.id]),
-            }
-            for m in medicines
-        ],
-        "sources": _rows(catalogs / "sources.csv"),
+        "recent": _recent(last),
         "model": report.as_dict(),
         "reading": dict(sorted(reading.counts.items())),
     }
-
-    for folder in ("hospitals", "medicines"):
-        shutil.rmtree(target / folder, ignore_errors=True)
-    _dump(target / "index.json", index)
-
-    def order(e: dict) -> tuple:
-        return (-(e["risk"] or 0), e["due_on"], e["id"])
-
-    for key, entries in by_hospital.items():
-        if entries:
-            _dump(target / "hospitals" / f"{key}.json", sorted(entries, key=order))
-    for key, entries in by_medicine.items():
-        if entries:
-            _dump(target / "medicines" / f"{key}.json", sorted(entries, key=order))
-    return index
+    return _write(target, index, by_hospital, by_medicine)
 
 
-__all__ = ["FEATURES", "build"]
+__all__ = ["FEATURES", "base", "build", "save_index"]

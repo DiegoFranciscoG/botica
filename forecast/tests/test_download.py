@@ -48,6 +48,12 @@ def test_tries_again_and_keeps_only_whole_files(server, tmp_path):
     assert len(download.fingerprint(path)) == 64
 
 
+def test_a_year_the_source_does_not_have_yet(server, tmp_path):
+    answers, url = server
+    answers += [(404, b"", None)]
+    assert download.fetch(2027, tmp_path, url, wait=lambda _: pytest.fail("no hay que insistir")) is None
+
+
 def test_gives_up_without_leaving_halves(server, tmp_path):
     answers, url = server
     answers += [(500, b"", None)] * 2
@@ -58,16 +64,19 @@ def test_gives_up_without_leaving_halves(server, tmp_path):
 
 def test_download_order(monkeypatch, tmp_path, capsys):
     def fake(year, folder):
+        if year == 2027:
+            return None
         path = folder / f"{year}.jsonl.gz"
         path.write_bytes(GOOD)
         return path
 
     monkeypatch.setattr(download, "fetch", fake)
-    cli.main(["download", "--years", "2024..2026", "--folder", str(tmp_path)])
+    cli.main(["download", "--years", "2024..2027", "--folder", str(tmp_path)])
     assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == [
         "2024.jsonl.gz",
         "2025.jsonl.gz",
         "2026.jsonl.gz",
+        "2027:",
     ]
 
 

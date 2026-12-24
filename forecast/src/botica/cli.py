@@ -1,11 +1,12 @@
 """Órdenes de botica-forecast."""
 
 import argparse
+import sys
+import time
 from datetime import date
 from pathlib import Path
 
-from . import bulletin, catalog, download, sample
-from .names import read_medicines
+from . import bulletin, catalog, download, update
 
 
 def _years(text: str) -> list[int]:
@@ -13,18 +14,43 @@ def _years(text: str) -> list[int]:
     return list(range(int(first), int(last or first) + 1))
 
 
-def _summary(index: dict) -> str:
-    m = index["model"]
-    tracked = sum(h["tracked"] for h in index["hospitals"])
+def summary(index: dict) -> str:
+    read, m = index["reading"], index["model"]
+    places = sum(h["tracked"] > 0 for h in index["hospitals"])
     lines = [
-        f"Compras hasta {index['purchases_to']}: {tracked} parejas de hospital y medicina.",
-        f"Prueba con {m['cases']} casos de {m['hospitals']} hospitales ({m['test_from']} a {m['test_to']}).",
-        f"Error de Brier: modelo {m['brier_model']}, regla simple {m['brier_rule']}.",
-        f"Mejora: {m['skill']:.1%} (entre {m['skill_low']:.1%} y {m['skill_high']:.1%}).",
+        f"Revisado el {index['checked_on']}. Compras hasta el {index['purchases_to']}.",
+        f"{read['kept']} renglones de medicinas de {places} entidades, de {read['items']} revisados.",
+        f"Sin concentración: {read.get('which_strength', 0)}. "
+        f"Fuera de la lista: {read.get('not_in_the_list', 0)}. "
+        f"Fecha imposible: {read.get('bad_date', 0)}.",
+        f"Prueba con {m['cases']} casos de {m['hospitals']} entidades ({m['test_from']} a {m['test_to']}).",
+        f"De cada 100 casos, {m['base_rate'] * 100:.0f} seguían sin compra a los tres meses.",
+        f"Error de Brier: cálculo {m['brier_model']}, regla simple {m['brier_rule']}.",
+        f"Ventaja: {m['skill']:.1%} (entre {m['skill_low']:.1%} y {m['skill_high']:.1%}).",
         f"Error de calibración: {m['calibration_error']:.1%}.",
         "Se publica la estimación." if m["published"] else "No se publica: " + " ".join(m["reasons"]),
     ]
     return "\n".join(lines)
+
+
+def _update(a: argparse.Namespace) -> None:
+    today = a.today or date.today()
+    try:
+        index = update.update(a.catalogs, a.target, a.folder, today, a.since)
+    finally:
+        update.clean(a.folder, a.since, today.year)
+    print(summary(index), flush=True)
+
+
+def _keep_updating(a: argparse.Namespace) -> None:
+    while True:
+        wait = a.every_days
+        try:
+            _update(a)
+        except (SystemExit, OSError) as error:
+            print(f"Se queda el boletín anterior: {error}", file=sys.stderr, flush=True)
+            wait = 1
+        time.sleep(wait * 86_400)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -40,14 +66,19 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--folder", type=Path, default=Path("data"))
 
     for name, text in (
-        ("sample", "arma el boletín con compras inventadas"),
-        ("build", "arma el boletín real"),
+        ("base", "arma el boletín sin compras, el que viene en el repositorio"),
+        ("build", "arma el boletín con los archivos ya descargados"),
+        ("update", "descarga lo nuevo y actualiza el boletín solo si salió bien"),
     ):
         p = orders.add_parser(name, help=text)
         p.add_argument("--catalogs", type=Path, default=Path("catalogs"))
         p.add_argument("--target", type=Path, default=Path("web/public/bulletin"))
-        p.add_argument("--today", type=date.fromisoformat, default=date.today())
-        p.add_argument("--folder", type=Path, default=Path("data"))
+        p.add_argument("--today", type=date.fromisoformat, default=None)
+        if name != "base":
+            p.add_argument("--folder", type=Path, default=Path("data"))
+        if name == "update":
+            p.add_argument("--since", type=int, default=update.FIRST_YEAR, help="primer año")
+            p.add_argument("--every-days", type=int, help="se queda encendido y repite cada tantos días")
 
     a = parser.parse_args(argv)
     if a.order == "catalog":
@@ -57,17 +88,22 @@ def main(argv: list[str] | None = None) -> None:
     elif a.order == "download":
         for year in a.years:
             path = download.fetch(year, a.folder)
+            if path is None:
+                print(f"{year}: la fuente todavía no lo tiene")
+                continue
             print(f"{path.name}  {path.stat().st_size:>12,} bytes  sha256 {download.fingerprint(path)}")
+    elif a.order == "base":
+        index = bulletin.base(a.catalogs, a.target, a.today or date.today())
+        print(f"{len(index['hospitals'])} hospitales y {len(index['medicines'])} medicinas, sin compras.")
+    elif a.order == "build":
+        files = sorted(a.folder.glob("*.jsonl.gz"))
+        if not files:
+            parser.error(f"no hay archivos .jsonl.gz en {a.folder}")
+        print(summary(bulletin.build(files, a.catalogs, a.target, a.today or date.today())))
+    elif a.every_days:
+        _keep_updating(a)
     else:
-        if a.order == "sample":
-            lines = sample.generate(read_medicines(a.catalogs / "medicines.csv"))
-            files = [sample.write(lines, a.folder / "muestra" / "muestra.jsonl.gz")]
-        else:
-            files = sorted(a.folder.glob("*.jsonl.gz"))
-            if not files:
-                parser.error(f"no hay archivos .jsonl.gz en {a.folder}")
-        kind = "sample" if a.order == "sample" else "real"
-        print(_summary(bulletin.build(files, a.catalogs, a.target, kind, a.today)))
+        _update(a)
 
 
 if __name__ == "__main__":

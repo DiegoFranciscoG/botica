@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from botica import sample
-from botica.names import read_hospitals, read_medicines
+import ejemplo
+from botica.names import read_hospitals, read_medicines, read_other_names
 
 CATALOGS = Path(__file__).parents[2] / "catalogs"
 
@@ -21,13 +21,18 @@ def medicines():
 
 
 @pytest.fixture(scope="session")
+def other_names():
+    return read_other_names(CATALOGS / "other_names.csv")
+
+
+@pytest.fixture(scope="session")
 def hospitals():
     return read_hospitals(CATALOGS / "hospitals.csv")
 
 
 @pytest.fixture(scope="session")
 def sample_file(tmp_path_factory, medicines) -> Path:
-    return sample.write(sample.generate(medicines), tmp_path_factory.mktemp("muestra") / "m.jsonl.gz")
+    return ejemplo.write(ejemplo.generate(medicines), tmp_path_factory.mktemp("muestra") / "m.jsonl.gz")
 
 
 @pytest.fixture

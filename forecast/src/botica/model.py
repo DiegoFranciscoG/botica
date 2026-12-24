@@ -1,8 +1,10 @@
 """Estima qué tan probable es que una compra atrasada siga sin llegar tres meses después.
 
 La vara es una regla que cualquiera puede aplicar a mano: "de los casos con un atraso parecido,
-¿cuántos seguían sin compra?". El modelo se publica solo si le gana a esa regla en años que no vio,
-y si cuando dice 70 % de verdad pasa cerca de 70 de cada 100 veces.
+¿cuántos seguían sin compra?". Se mide contra dos versiones, con toda la historia y con el último
+año, y vale la que menos se equivoque: cuando los hospitales cambian de forma de comprar, la historia
+larga engaña. El modelo se publica solo si le gana a esa regla en años que no vio, y si cuando dice
+70 % de verdad pasa cerca de 70 de cada 100 veces.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -19,6 +21,9 @@ RATIO_EDGES = np.array([0.75, 1.0, 1.25, 1.5, 2.0, 3.0])
 MIN_TEST_ROWS = 400
 MIN_HOSPITALS = 15
 MAX_CALIBRATION_ERROR = 0.05
+# Con casi todos los casos terminando igual, un porcentaje no le dice nada nuevo a nadie.
+BASE_RATES = (0.1, 0.9)
+RECENT_CUTS = 4
 BOOTSTRAPS = 400
 SEED = 20261224
 
@@ -144,23 +149,25 @@ def backtest(panel: Panel, test_years: int = 3) -> Report:
         report.reasons.append("No hay casos suficientes para probar.")
         return report
     last_year = int(str(panel.cuts.max())[:4])
-    parts: list[tuple[Panel, np.ndarray, np.ndarray]] = []
+    parts: list[tuple[Panel, np.ndarray, np.ndarray, np.ndarray]] = []
     for year in range(last_year - test_years + 1, last_year + 1):
         start = np.datetime64(date(year, 1, 1))
         train = panel.take(panel.cuts + np.timedelta64(HORIZON, "D") < start)
         test = panel.take((panel.cuts >= start) & (panel.cuts < np.datetime64(date(year + 1, 1, 1))))
         if len(test) == 0 or len(train) < MIN_TEST_ROWS or len(np.unique(train.y)) < 2:
             continue
-        parts.append((test, Forecaster().fit(train).predict(test), Rule().fit(train).predict(test)))
+        lately = train.take(train.cuts >= np.unique(train.cuts)[-RECENT_CUTS:][0])
+        rules = [Rule().fit(past).predict(test) for past in (train, lately)]
+        parts.append((test, Forecaster().fit(train).predict(test), *rules))
     if not parts:
         report.reasons.append("No hay historia suficiente para entrenar y probar en años distintos.")
         return report
 
-    y = np.concatenate([t.y for t, _, _ in parts])
-    model = np.concatenate([p for _, p, _ in parts])
-    rule = np.concatenate([p for _, _, p in parts])
-    hospitals = np.concatenate([t.hospitals for t, _, _ in parts])
-    cuts = np.concatenate([t.cuts for t, _, _ in parts])
+    y = np.concatenate([part[0].y for part in parts])
+    model, *rules = (np.concatenate([part[k] for part in parts]) for k in (1, 2, 3))
+    rule = min(rules, key=lambda r: brier(r, y))
+    hospitals = np.concatenate([part[0].hospitals for part in parts])
+    cuts = np.concatenate([part[0].cuts for part in parts])
 
     report.test_from, report.test_to = str(cuts.min()), str(cuts.max())
     report.cases, report.hospitals = len(y), len(np.unique(hospitals))
@@ -182,6 +189,11 @@ def backtest(panel: Panel, test_years: int = 3) -> Report:
     if report.hospitals < MIN_HOSPITALS:
         report.reasons.append(
             f"Solo hay {report.hospitals} hospitales en la prueba; hacen falta {MIN_HOSPITALS}."
+        )
+    if not BASE_RATES[0] <= report.base_rate <= BASE_RATES[1]:
+        report.reasons.append(
+            f"En {round(report.base_rate * 100)} de cada 100 casos la compra siguió sin llegar: "
+            "decirlo uno por uno no agrega nada."
         )
     if report.skill_low <= 0:
         report.reasons.append("No le gana con claridad a la regla simple.")

@@ -18,8 +18,11 @@ def fetch(
     url: str = URL,
     tries: int = 4,
     wait: Callable[[float], None] = time.sleep,
-) -> Path:
-    """Baja un año a un archivo temporal y lo mueve solo si llegó completo."""
+) -> Path | None:
+    """Baja un año a un archivo temporal y lo mueve solo si llegó completo.
+
+    Devuelve `None` si la fuente todavía no tiene ese año.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     target, partial = folder / f"{year}.jsonl.gz", folder / f"{year}.part"
     request = urllib.request.Request(url.format(year=year), headers={"User-Agent": AGENT})
@@ -40,6 +43,8 @@ def fetch(
             return target
         except (OSError, urllib.error.URLError) as error:
             partial.unlink(missing_ok=True)
+            if isinstance(error, urllib.error.HTTPError) and error.code == 404:
+                return None
             if attempt == tries:
                 raise SystemExit(f"No se pudo descargar {year}: {error}") from error
             wait(10 * 2 ** (attempt - 1))
