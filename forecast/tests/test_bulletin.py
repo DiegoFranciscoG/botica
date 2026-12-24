@@ -202,7 +202,7 @@ def test_what_the_ministry_bought_is_not_missing(tmp_path, catalogs, process, wr
     ]
     lines += [process(ocid="ocds-5wno2w-CE-M-9", awarded="2026-06-10", released="2026-06-10", **MINISTRY)]
     index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
-    assert index["central"] == {"network": "MSP", "hospital": MINISTRY["ruc"]}
+    assert index["central"] == {"network": "MSP", "hospital": MINISTRY["ruc"], "company": None}
     place = next(h for h in index["hospitals"] if h["id"] == "vicente-corral-moscoso")
     # Hace ocho meses que no firma contratos propios, pero ya se sabe quién compra por él.
     assert (place["habit"], place["late"], place["covered"]) == ("central", 1, 1)
@@ -212,8 +212,29 @@ def test_what_the_ministry_bought_is_not_missing(tmp_path, catalogs, process, wr
         "units": 1000,
         "process": "CE-M",
         "medicine": LOSARTAN,
+        "company": False,
     }
     assert not entries[LOSARTAN]["late"] and entries["enalapril-solido-oral-10-mg"]["late"]
+
+
+COMPANY = {
+    "buyer": "EMPRESA PUBLICA DE ABASTECIMIENTO, INFRAESTRUCTURA Y LOGISTICA EN SALUD AIL E.P.",
+    "region": "PICHINCHA",
+    "ruc": "1768000000001",
+}
+
+
+def test_the_supply_company_buys_for_the_ministry_too(tmp_path, catalogs, process, write_lines):
+    """Desde 2026 la red del Ministerio la abastece también una empresa pública."""
+    lines = orders(process, HABIT)
+    for day, buyer in (("2026-05-10", MINISTRY), ("2026-06-10", COMPANY)):
+        lines += [process(ocid=f"ocds-5wno2w-CE-{buyer['ruc']}-9", awarded=day, released=day, **buyer)]
+    index = bulletin.build([write_lines(*lines)], catalogs, tmp_path / "b", TODAY)
+    assert index["central"]["company"] == COMPANY["ruc"]
+    (entry,) = entries_of(tmp_path / "b", "hospitals", "vicente-corral-moscoso")
+    assert (entry["central"]["on"], entry["central"]["company"]) == ("2026-06-10", True)
+    company = next(h for h in index["hospitals"] if h["id"] == COMPANY["ruc"])
+    assert company["name"].endswith("Logística en Salud AIL E.P.") and company["habit"] == "holds"
 
 
 def test_the_ministry_does_not_buy_for_other_networks(tmp_path, catalogs, process, write_lines):

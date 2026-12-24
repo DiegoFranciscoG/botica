@@ -112,6 +112,36 @@ def test_an_auction_with_two_medicines_does_not_share_the_quantity(load, process
     assert [p.counted for p in got.purchases] == [None, None]
 
 
+def test_the_subject_completes_the_strength(load, process):
+    """El renglón dice "Losartán" y el título de la orden, cuál."""
+    listed = "Orden de compra para adquirir los siguientes productos: Losartán, Sólido oral, 50 mg, Caja"
+    vague = {"cpc": "3525011263", "description": "Losartán", "quantity": 900}
+    got = load(auction(process, listed, **vague))
+    (purchase,) = got.purchases
+    assert (purchase.medicine, purchase.counted) == ("losartan-solido-oral-50-mg", 900)
+    both = "Losartán, Sólido oral, 50 mg; Losartán, Sólido oral, 100 mg"
+    for subject in (both, "Compra de Omeprazol, Sólido oral, 20 mg", None):
+        got = load(auction(process, subject, **vague))
+        assert not got.purchases and got.unclear[0].medicine == "losartan"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "VARIOS",
+        "SISTEMA NERVIOSO",
+        "AGENTES ANTINEOPLASICOS E INMUNOMODULADORES",
+        "DE ACUERDO A ESPECIFICACIONES TECNICAS Y ESTUDIO DE MERCADO ANEXADOS",
+        "ADQUISICIÓN DE MEDICAMENTOS POR EXTERNALIZACIÓN DE FARMACIAS",
+    ],
+)
+def test_a_chapter_of_the_list_is_not_a_medicine(load, process, text):
+    vague = {"cpc": "3526099999", "description": text}
+    assert load(auction(process, "COMPRA ANUAL", **vague)).counts["unnamed"] == 1
+    (purchase,) = load(auction(process, "ADQUISICION DE LOSARTAN 50 MG", **vague)).purchases
+    assert purchase.medicine == "losartan-solido-oral-50-mg"
+
+
 def test_an_auction_that_names_nothing_is_kept_apart(load, process):
     subject = "ADQUISICION DE MEDICAMENTOS DEL GRUPO A TRACTO ALIMENTARIO Y METABOLISMO"
     got = load(auction(process, subject))

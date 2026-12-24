@@ -4,7 +4,7 @@ import csv
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 FORMS = r"(?:Sólido|Líquido|Semisólido|Gas)\s+(?:para\s+)?[a-záéíóúñ]+"
@@ -16,7 +16,8 @@ _PRESENTATION = re.compile(r",?\s*(?:Caja|Funda|Frasco|Tubo|Sobre|Bolsa|Envase)\
 _HEALTH = re.compile(
     r"\b(HOSPITAL\w*|MATERNIDAD|CLINICO\w*|CENTRO DE ESPECIALIDADES|ONCOLOGIC[AO]|DIALISIS|REHABILITACION"
     r"|CENTRO DE SALUD|CENTRO MEDICO|DISPENSARIO|UNIDAD MEDICA|ATENCION AMBULATORIA|SUBCENTRO"
-    r"|IESS\w*|ISSFA|ISSPOL|SEGURIDAD SOCIAL|SEGURO SOCIAL CAMPESINO|MINISTERIO DE SALUD)\b"
+    r"|IESS\w*|ISSFA|ISSPOL|SEGURIDAD SOCIAL|SEGURO SOCIAL CAMPESINO|MINISTERIO DE SALUD"
+    r"|PUESTO DE SALUD|ATENCION INTEGRAL EN SALUD|LOGISTICA EN SALUD|DIRECCION DE SANIDAD)\b"
     r"|\b(DISTRITAL|DISTRITO|ZONAL|PROVINCIAL)\b.*\bSALUD\b|\bSALUD\b.*\b(DISTRITAL|DISTRITO|ZONAL)\b"
 )
 _NOT_HEALTH = re.compile(r"\b(VETERINARI[OA]|MUNICIPAL\w*|BOMBEROS|PETROECUADOR|UNIVERSIDAD)\b")
@@ -35,16 +36,16 @@ def slug(text: str) -> str:
 
 # "A" no va aquí: en "Centro de Salud A" es la categoría.
 _SMALL = {"De", "Del", "La", "Las", "Los", "El", "Y", "Al", "En"}
-_INITIALS = {"Iess", "Issfa", "Isspol", "Msp", "Ii", "Iii", "Iv", "Vi"}
+_INITIALS = {"Iess", "Issfa", "Isspol", "Msp", "Ail", "E.P.", "Ii", "Iii", "Iv", "Vi"}
 _ARTICLES = {"La", "Las", "Los", "El"}
 # Lugares cuyo artículo es parte del nombre: "de La Libertad", pero "de la Costa".
 _PLACES = {"Libertad", "Troncal", "Mana", "Maná", "Concordia", "Joya", "Oro", "Ceibos", "Mariscal", "Esteros"}
 _ACCENTED = dict(
     zip(
         "Direccion Coordinacion Atencion Rehabilitacion Clinico Clinica Medico Medica Basico Quirurgico "
-        "Quirurgica Pediatrico Oncologico Oncologica Dialisis Dia".split(),
+        "Quirurgica Pediatrico Oncologico Oncologica Dialisis Dia Publica Logistica Policia".split(),
         "Dirección Coordinación Atención Rehabilitación Clínico Clínica Médico Médica Básico Quirúrgico "
-        "Quirúrgica Pediátrico Oncológico Oncológica Diálisis Día".split(),
+        "Quirúrgica Pediátrico Oncológico Oncológica Diálisis Día Pública Logística Policía".split(),
         strict=True,
     )
 )
@@ -198,6 +199,13 @@ class MedicineMatcher:
             self._found[text] = self._read(text)
         return self._found[text]
 
+    def complete(self, mention: Mention, subject: str | None) -> Mention:
+        """Si al nombre le falta la concentración, la busca en el título del proceso."""
+        if mention.medicine or not mention.generic:
+            return mention
+        same = {m.medicine for m in self.find(subject) if m.medicine and m.generic == mention.generic}
+        return replace(mention, medicine=same.pop()) if len(same) == 1 else mention
+
     def _read(self, text: str) -> list[Mention]:
         text = _LEFT_OUT.sub(" ", _loose(text))
         hits = list(self._names.finditer(text))
@@ -295,12 +303,24 @@ def is_health_buyer(name: str) -> bool:
 # que en la misma ciudad se llaman casi igual.
 _IESS = {"0560012550001", "1865020860001"}
 
+# Quién compra para toda la red del Ministerio: su matriz y, desde 2026, AIL E.P. (Decreto 393).
+MINISTRY = "1760001120001"
+_COMPANY = "ABASTECIMIENTO INFRAESTRUCTURA Y LOGISTICA EN SALUD"
+
+
+def is_supply_company(name: str) -> bool:
+    return _COMPANY in plain(name)
+
 
 def network_of(name: str, ruc: str = "") -> str:
     """La red, solo cuando consta: los distritos y zonas de salud son del Ministerio."""
     if ruc in _IESS:
         return "IESS"
     name = plain(name)
+    if name.startswith("DIRECCION NACIONAL DE ATENCION INTEGRAL EN SALUD"):
+        return "Policía Nacional"
+    if "SANIDAD DE LA ARMADA" in name:
+        return "Armada"
     office = re.search(r"\b(DISTRITAL|DISTRITO|ZONAL|DIRECCION PROVINCIAL)\b", name) and "SALUD" in name
     return "MSP" if office or name.startswith("MINISTERIO DE SALUD") else ""
 

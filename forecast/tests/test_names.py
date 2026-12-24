@@ -82,6 +82,11 @@ def test_unknown_hospital(hospitals):
         ("CENTRO DE SALUD B - CAYAMBE", True),
         ("DIRECION DISTRITAL 01D08 - SIGSIG - SALUD", True),
         ("IESS SEGURO DE SALUD CENTRO A.A. TULCAN", True),
+        ("DIRECCION NACIONAL DE ATENCION INTEGRAL EN SALUD PLANTA CENTRAL", True),
+        ("DIRECCION DE SANIDAD DE LA ARMADA", True),
+        ("EMPRESA PUBLICA DE ABASTECIMIENTO, INFRAESTRUCTURA Y LOGISTICA EN SALUD AIL E.P.", True),
+        ("PUESTO DE SALUD CHUNCHI", True),
+        ("JEFATURA ZONAL DE POLICIA MONTADA QUITO", False),
         ("CONSEJO PROVINCIAL DE MANABÍ", False),
         ("CORPORACION ELECTRICA DEL ECUADOR CELEC EP", False),
         ("GAD MUNICIPAL DE CUENCA", False),
@@ -220,4 +225,7 @@ def test_the_network_only_when_the_name_says_it():
     assert network_of("MINISTERIO DE SALUD PUBLICA MATRIZ") == "MSP"
     assert network_of("CENTRO DE SALUD B QUININDE") == ""
     assert network_of("HOSPITAL GENERAL MACHALA") == ""
+    assert network_of("DIRECCION DE SANIDAD DE LA ARMADA") == "Armada"
+    police = "DIRECCION NACIONAL DE ATENCION INTEGRAL EN SALUD PLANTA CENTRAL"
+    assert network_of(police) == "Policía Nacional"
     assert network_of("HOSPITAL GENERAL LATACUNGA", "0560012550001") == "IESS"

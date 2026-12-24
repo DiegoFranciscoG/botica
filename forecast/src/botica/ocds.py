@@ -77,7 +77,15 @@ MIN_ORDERS = 500
 
 # Código de un grupo entero ("35260.00.1") y no de una medicina ("35260.367686").
 _WHOLE_GROUP = re.compile(r"352[1-7]\d00\d{0,2}")
-_GROUP_NAME = re.compile(r"^(OTROS |OTRAS )?(MEDICAMENTOS?|FARMACOS?|PRODUCTOS FARMACEUTICOS)\b")
+_GROUP_NAME = re.compile(
+    r"^(OTROS |OTRAS |ADQUISICION DE )?(MEDICAMENTOS?|FARMACOS?|PRODUCTOS FARMACEUTICOS)\b"
+    # Los capítulos del cuadro nacional: "Sistema nervioso" no es una medicina.
+    r"|^(ANTIINFECCIOSOS PARA|AGENTES ANTINEOPLASICOS|SANGRE Y ORGANOS|TRACTO ALIMENTARIO)\b"
+    r"|^(DERMATOLOGICOS|SUPLEMENTOS MINERALES)\b"
+    r"|^SISTEMA (NERVIOSO|RESPIRATORIO|CARDIOVASCULAR|MUSCULO ESQUELETICO|GENITOURINARIO)\b"
+    # Y los renglones que mandan a leer otro papel.
+    r"|^(VARIOS|SIN DEFINIR|TDR)$|^(DE ACUERDO|CONFORME|FAVOR|VER|REVISAR|VERIFICAR)\b.*\bESPECIFICACION"
+)
 
 
 @dataclass(frozen=True)
@@ -108,7 +116,8 @@ class Reading:
     # Entidades de salud que no están en el catálogo: RUC → (nombre, provincia).
     new_hospitals: dict[str, tuple[str, str]] = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
-    # Meses ("2025-04") sin ninguna orden de catálogo en la fuente.
+    # Órdenes de catálogo de cada mes en la fuente, y los meses ("2025-04") que no trae.
+    orders: dict[str, int] = field(default_factory=dict)
     gaps: list[str] = field(default_factory=list)
     # Lo que no se pudo ubicar, para seguir mejorando la lectura: motivo → texto → veces.
     unplaced: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
@@ -167,7 +176,8 @@ def read(
     with duckdb.connect() as db:
         db.execute("set preserve_insertion_order = false")
         paths = [str(f) for f in files]
-        reading.gaps = missing_months(dict(db.execute(_ORDERS, {"files": paths}).fetchall()))
+        reading.orders = dict(db.execute(_ORDERS, {"files": paths}).fetchall())
+        reading.gaps = missing_months(reading.orders)
         rows = db.execute(_QUERY, {"files": paths})
         while batch := rows.fetchmany(50_000):
             for ocid, ruc, buyer, region, bought_on, released_on, raw, description, units, subject in batch:
@@ -195,6 +205,7 @@ def read(
                 )
                 if not exact and not named and whole_group:
                     named = medicines.find(subject)
+                named = [medicines.complete(m, subject) for m in named]
                 found = [(exact, "kept")] if exact else []
                 found += [(m.medicine, "kept") for m in named if m.medicine]
                 found += [(m.generic, "which_strength") for m in named if m.generic and not m.medicine]

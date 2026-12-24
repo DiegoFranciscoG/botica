@@ -15,10 +15,12 @@ import numpy as np
 
 from . import model
 from .names import (
+    MINISTRY,
     Hospital,
     HospitalMatcher,
     Medicine,
     MedicineMatcher,
+    is_supply_company,
     network_of,
     read_hospitals,
     read_medicines,
@@ -29,7 +31,7 @@ from .names import (
 from .ocds import Purchase, Reading, read
 from .series import DUE_RATIO, FEATURES, HORIZON, LOOKBACK_DAYS, Panel, Series, quarter_cuts, stack
 
-VERSION = 4
+VERSION = 5
 # Con menos compras no se puede saber cada cuánto repite.
 MIN_PURCHASES = 3
 # Sin ningún contrato de medicinas en estos días, su costumbre de antes ya no dice qué le toca.
@@ -39,8 +41,6 @@ QUIET_DAYS = 180
 MANY = 10
 # Cuántas compras recientes lleva la portada, una por entidad.
 RECENT = 6
-# Quién compra para toda una red. Lo que compra la matriz no dice a qué hospital llegó.
-CENTRAL = {"MSP": "1760001120001"}
 # Renglones de cada motivo que se guardan para seguir mejorando la lectura.
 UNPLACED = 40
 
@@ -146,19 +146,24 @@ def _habit(entries: list[dict], last_seen: date, last_day: date, blind: date | N
     }
 
 
-def _supply(entries: list[dict], bought: dict[str, Purchase], generic_of: dict[str, str]) -> None:
-    """Anota qué compró la matriz después de la última compra del hospital. Eso ya no está atrasado."""
+def _supply(
+    entries: list[dict], bought: dict[str, Purchase], generic_of: dict[str, str], company: str | None
+) -> None:
+    """Anota qué se compró para toda la red después de la última compra del hospital: ya no está atrasado.
+
+    El contrato no dice a qué hospital llegó."""
     for entry in entries:
         key = entry["id"]
         options = [bought.get(key)] if entry["unclear"] else [bought.get(key), bought.get(generic_of[key])]
         newer = [p for p in options if p and p.bought_on.isoformat() > entry["last_on"]]
         if newer:
-            p = newer[0]
+            p = max(newer, key=lambda p: p.bought_on)
             entry["central"] = {
                 "on": p.bought_on.isoformat(),
                 "units": p.counted,
                 "process": p.process,
                 "medicine": p.medicine,
+                "company": p.hospital == company,
             }
             _forget(entry)
 
@@ -332,20 +337,24 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
 
     networks = {h.id: h.network for h in hospitals}
     networks |= {key: network_of(name, key) for key, (name, _) in reading.new_hospitals.items()}
-    buyers = {network: key for network, key in CENTRAL.items() if key in by_hospital}
-    central = {
-        network: {p.medicine: p for (h, _), p in [*unclear.items(), *last.items()] if h == key}
-        for network, key in buyers.items()
-    }
+    # Quién compra para toda la red del Ministerio: su matriz y la empresa pública AIL E.P.
+    ministry = MINISTRY if MINISTRY in by_hospital else None
+    companies = (key for key, (name, _) in reading.new_hospitals.items() if is_supply_company(name))
+    company = next((key for key in companies if key in by_hospital), None)
+    central: dict[str, Purchase] = {}
+    for (hospital, medicine), p in [*unclear.items(), *last.items()]:
+        kept = central.get(medicine)
+        if hospital in (ministry, company) and (not kept or p.bought_on > kept.bought_on):
+            central[medicine] = p
     year_ago = series.last_day - timedelta(days=365)
     habits = {}
     for hospital, seen_on in reading.last_seen.items():
         entries = by_hospital[hospital]
-        bought = central.get(networks.get(hospital, "")) if hospital not in buyers.values() else None
-        if bought:
-            _supply(entries, bought, generic_of)
+        supplied = networks.get(hospital) == "MSP" and hospital != ministry and bool(central)
+        if supplied:
+            _supply(entries, central, generic_of, company)
         unnamed = [day for day in reading.unnamed.get(hospital, {}).values() if day > year_ago]
-        habits[hospital] = _habit(entries, seen_on, series.last_day, blind, bool(bought)) | {
+        habits[hospital] = _habit(entries, seen_on, series.last_day, blind, supplied) | {
             "unnamed": len(unnamed),
             "unnamed_on": max(unnamed).isoformat() if unnamed else None,
         }
@@ -366,17 +375,16 @@ def build(files: list[Path], catalogs: Path, target: Path, today: date) -> dict:
     index |= {
         "kind": "real",
         "purchases_to": series.last_day.isoformat(),
+        "orders": reading.orders,
         "gaps": reading.gaps,
-        "central": {"network": "MSP", "hospital": buyers["MSP"]} if "MSP" in buyers else None,
+        "central": {"network": "MSP", "hospital": ministry, "company": company} if ministry else None,
         "recent": _recent(last),
         "model": report.as_dict(),
         "reading": dict(sorted(reading.counts.items())),
     }
     index = _write(target, index, by_hospital, by_medicine)
-    _dump(
-        target / "unplaced.json",
-        {why: c.most_common(UNPLACED) for why, c in sorted(reading.unplaced.items())},
-    )
+    unplaced = {why: c.most_common(UNPLACED) for why, c in sorted(reading.unplaced.items())}
+    _dump(target / "unplaced.json", unplaced)
     return index
 
 
