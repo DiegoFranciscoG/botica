@@ -10,7 +10,8 @@ reproducir el problema. Respondo en un máximo de 7 días.
 |---|---|
 | Que se sepa qué medicina busca alguien | No se guarda IP, navegador ni nada que diga quién es. La huella que evita contar dos veces no se puede relacionar entre medicinas y se borra a los 21 días |
 | Alguien llena la página de avisos falsos | Hacen falta tres personas distintas, desde una misma conexión cuentan dos, y cada dirección tiene seis avisos seguidos y luego uno cada diez minutos |
-| Que se use para acusar a un hospital sin pruebas | Cada dato dice de quién es. Las compras inventadas de la muestra van solo a hospitales inventados, y hay una prueba que lo vigila |
+| Que se use para acusar a un hospital sin pruebas | Cada dato dice de quién es y lleva fecha y número de proceso. La página dice "ya tocaba comprarla", nunca que falta. No hay datos de ejemplo, y una prueba lo vigila |
+| Que la fuente cambie de formato y la página quede vacía o equivocada | Una lectura con la mitad de compras o con fechas más viejas se rechaza y se queda la anterior |
 | Un cálculo que se equivoca | Solo se publica si pasa un examen con años que no vio. La página muestra cuánto falla |
 | Que se lleven los datos de la carta | La carta se arma en el navegador y no se envía. Una prueba comprueba que no sale ninguna petición |
 | La contraseña de la base en los registros | Cuando un proceso se cae, Erlang escribe su estado, contraseña incluida. Un filtro lo reemplaza por el motivo |

@@ -37,7 +37,7 @@ erDiagram
 |---|---|
 | Una persona cuenta una vez por hospital y medicina; si vuelve a avisar, corrige lo anterior | Índice único `(hospital_id, medicine_id, reporter_key)` y `on conflict` |
 | Desde una misma conexión cuentan dos personas como mucho | `store.save`, dentro de una transacción con turno por pareja |
-| Solo hospitales y medicinas de la lista | Claves foráneas; las tablas se llenan con el boletín al arrancar |
+| Solo hospitales y medicinas de la lista | Claves foráneas; las tablas se llenan con el boletín al arrancar y cada vez que llega uno nuevo |
 | La visita fue hoy o en los últimos 14 días | `botica_core/report.check_visit`, en la página y en el servidor |
 | Un aviso cuenta 21 días desde la visita | Consulta `tallies` |
 | Con menos de tres personas no se dice qué contaron, solo cuántas faltan | `botica_core/report.tally` |
@@ -54,7 +54,8 @@ arrancar las que falten, cada una en su transacción.
 
 ## Boletín (archivos JSON)
 
-Lo escribe `forecast/` y lo leen la página y el servidor.
+Lo escribe `forecast/` y lo leen la página y el servidor. Hay dos clases: el `base`, que viene en el
+repositorio y solo trae catálogos y cifras oficiales, y el `real`, que suma las compras públicas.
 
 ```mermaid
 erDiagram
@@ -62,15 +63,19 @@ erDiagram
     INDEX ||--|{ HOSPITAL_ITEM : contiene
     INDEX ||--|{ MEDICINE_ITEM : contiene
     INDEX ||--|{ SOURCE : cita
-    INDEX ||--|| MODEL : "rinde examen"
+    INDEX ||--o{ BOUGHT : "lo más nuevo"
+    INDEX ||--o| MODEL : "rinde examen"
     PROVINCE ||--|{ HOSPITAL_ITEM : tiene
     HOSPITAL_ITEM ||--o{ READING : "cifra publicada"
     HOSPITAL_ITEM ||--o{ ENTRY : compra
     MEDICINE_ITEM ||--o{ ENTRY : "es comprada"
     INDEX {
-        string kind "real o sample"
+        string kind "base o real"
         date generated_on
-        date purchases_to
+        date checked_on "última revisión de la fuente"
+        date purchases_to "vacía en el base"
+        json reading "renglones leídos y descartados"
+        json files "huella de cada archivo leído"
         int horizon_days "90"
     }
     PROVINCE {
@@ -79,11 +84,12 @@ erDiagram
         float vital "porcentaje"
         int_int wide "columna y fila, mueble ancho"
         int_int tall "columna y fila, mueble alto"
+        string month "mes de la cifra"
+        string source FK
     }
     HOSPITAL_ITEM {
-        string id PK
-        string network "MSP o IESS"
-        bool sample "inventado"
+        string id PK "del catálogo, o el RUC de la entidad"
+        string network "MSP, IESS o vacío si llegó con sus contratos"
         int tracked "parejas con compras"
         int late "compras atrasadas"
     }
@@ -99,10 +105,20 @@ erDiagram
     }
     ENTRY {
         date last_on "última compra"
-        int every_days "cada cuánto compra"
+        int units
+        string process "número en el SERCOP"
+        int purchases
+        int every_days "cada cuánto compra; vacío con menos de tres compras"
         date due_on "cuándo tocaba"
         bool late
         int risk "de cada 100; vacío si no pasó el examen"
+    }
+    BOUGHT {
+        string hospital FK
+        string medicine FK
+        date bought_on
+        int units
+        string process
     }
     MODEL {
         bool published
@@ -125,20 +141,35 @@ erDiagram
 | `hospitals/<id>.json` | Compras de ese hospital, de la más preocupante a la menos |
 | `medicines/<id>.json` | Las mismas compras, vistas desde la medicina |
 
-### De las compras al "75 de cada 100"
+### De los contratos a "ya tocaba comprarla"
 
 1. Se leen los procesos adjudicados de entidades de salud. Lo que no tiene fecha posible, cantidad o medicina reconocible se descarta y se cuenta.
 2. Las compras de la misma medicina en el mismo hospital separadas por menos de 30 días son una sola.
 3. Cada cuánto compra un hospital se calcula con sus propios intervalos y, si tiene pocos, con los de los demás hospitales para esa medicina.
 4. Al cierre de cada trimestre se anota qué parejas ya debían comprar y si lo hicieron en los 90 días siguientes. Las columnas usan solo lo que se sabía ese día.
 5. El modelo se entrena con los años anteriores y se examina con cada año siguiente. Compite contra una tabla que solo mira los días de atraso.
-6. Se publica si cumple todo: gana con el 95 % de confianza sorteando hospitales completos, sus porcentajes se desvían menos de 5 puntos de lo que pasó, y hay al menos 400 casos de 15 hospitales.
+6. Compite también contra esa tabla hecha solo con el último año, por si las costumbres cambiaron, y vale la que mejor lo haga.
+7. Se publica si cumple todo: gana con el 95 % de confianza sorteando hospitales completos, sus porcentajes se desvían menos de 5 puntos de lo que pasó, hay al menos 400 casos de 15 hospitales y entre 10 y 90 de cada 100 siguieron sin compra. Si no, la página muestra las compras y los plazos sin probabilidades.
+
+Una pareja sin compras en 900 días sale de las listas: lo más probable es que ese hospital ya no compre
+esa medicina por contrato propio.
+
+### Cuándo un boletín nuevo reemplaza al anterior
+
+| Revisión | Si no se cumple |
+|---|---|
+| El archivo del año en curso o los catálogos cambiaron | Solo se anota la fecha de revisión |
+| Hay al menos 2.000 renglones de 30 entidades | Se rechaza |
+| Hay al menos la mitad de los renglones de la vez pasada | Se rechaza |
+| Las compras llegan a la misma fecha o a una posterior | Se rechaza |
+| Todos los archivos se leen con los decodificadores de la página | Se rechaza |
 
 ## Catálogos
 
 | Archivo | Filas | Origen |
 |---|---|---|
-| [`provinces.csv`](../catalogs/provinces.csv) | 24 | Primicias; las posiciones en el mueble son del proyecto |
+| [`provinces.csv`](../catalogs/provinces.csv) | 24 | Lupa Media; las posiciones en el mueble son del proyecto |
 | [`hospitals.csv`](../catalogs/hospitals.csv) | 40 | MSP, IESS, Primicias y Ecuador Chequea |
 | [`medicines.csv`](../catalogs/medicines.csv) | 804 | Lista de productos del SERCOP, con `botica-forecast catalog` |
+| [`other_names.csv`](../catalogs/other_names.csv) | 2 | Otros nombres con que los contratos llaman a la insulina |
 | [`sources.csv`](../catalogs/sources.csv) | 7 | Las fuentes que cita la página |

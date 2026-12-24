@@ -6,26 +6,39 @@ Fuentes consultadas el 24 de diciembre de 2026. La última columna dice qué se 
 
 | Fuente | Publicada | Qué se tomó |
 |---|---|---|
-| [Primicias, medicinas por dirección provincial](https://www.primicias.ec/sociedad/noboa-salud-desabastecimiento-hospitales-ministros-turnos-medicinas-122788/) | 20 may 2026 | Porcentaje de medicinas vitales y esenciales de las 24 provincias, corte de febrero de 2026. Cita las matrices de monitoreo del Ministerio de Salud Pública (MSP). |
+| [Lupa Media, abastecimiento por provincia](https://lupa.com.ec/explicativos/noboa-medicos-abastecimiento-medicinas/) | 23 sep 2026 | Porcentaje de medicinas vitales y esenciales de las 24 provincias, corte de junio de 2026, de un informe interno del Ministerio de Salud Pública (MSP). Promedio nacional: 40,1 % de las esenciales y 44,4 % de las vitales. |
 | [Primicias, 22 hospitales](https://www.primicias.ec/sociedad/crisis-salud-hospitales-ministerio-desabastecimiento-emergencia-medicamentos-115190/) | 3 feb 2026 | Abastecimiento por hospital en septiembre y diciembre de 2025, de la Dirección Nacional de Abastecimiento del MSP. |
 | [Primicias, cajas en stock](https://www.primicias.ec/sociedad/ecuador-hospitales-ministerio-salud-abastecimiento-medicamentos-insumos-108158/) | 29 oct 2025 | 822 cajas de paracetamol de 500 mg al 31 de agosto de 2025, con una necesidad de 4,3 millones. |
 | [Ecuador Chequea, informes del MSP](https://ecuadorchequea.com/informes-msp-desabastecimiento-medicinas-contratos-sin-financiamiento/) | 23 feb 2026 | Hospitales de Alausí y Loja en diciembre de 2025, y el promedio nacional de 54,3 %. |
 | [Edición Médica, Observatorio Nacional de Enfermedades Catastróficas](https://www.edicionmedica.ec/secciones/salud-publica/cdh-asegura-que-cuatro-de-cada-diez-medicamentos-planificados-no-estan-disponibles-para-los-pacientes-105262) | 21 ago 2026 | Contexto: el abastecimiento de la red pública pasó de 71 % a 59 % entre enero de 2025 y mayo de 2026. |
 
-El MSP no mantiene una página donde consultar el abastecimiento de cada hospital. Por eso las cifras
-llegan por la prensa y cada una lleva su fecha y su enlace. Las tablas se transcribieron a
-`catalogs/` y se leyeron dos veces para comprobar que coinciden.
+Se buscó una fuente oficial que un programa pudiera leer solo y no se encontró. La nota de Lupa Media
+dice que el MSP "no mantiene un portal de datos abiertos con esta información". Por eso estas cifras
+se transcriben a mano a `catalogs/`, se leen dos veces, y en la página cada una lleva su mes y su enlace.
+No se presentan como actuales.
+
+El IESS sí tiene un visor de medicamentos con actualización diaria, que citan sus propios documentos.
+No se encontró una forma documentada de leerlo desde un programa, así que botica no lo usa.
 
 ## Contratos públicos
 
 | Fuente | Qué se tomó |
 |---|---|
-| [Registro de Open Contracting Partnership, publicación 110](https://data.open-contracting.org/en/publication/110) | Procesos del SERCOP en formato OCDS desde 2015, un archivo por año, licencia CC BY 3.0 EC. Advierte que los `id` de los ítems se repiten, que algunos compradores no están en `parties` y que hay fechas incoherentes. |
+| [Registro de Open Contracting Partnership, publicación 110](https://data.open-contracting.org/en/publication/110) | Procesos del SERCOP en formato OCDS desde 2015, un archivo por año, licencia CC BY 3.0 EC. Se renueva más o menos una vez al mes; la última vez, el 10 de noviembre de 2026. Advierte que los `id` de los ítems se repiten, que algunos compradores no están en `parties` y que hay fechas incoherentes. |
+| [Órdenes de insulina de 2015 a 2024](https://github.com/andresalmeida/a-medias-no-cuenta), sacadas de los datos abiertos del SERCOP | Órdenes reales con las que se comprobó el lector: 7.016 de 7.016 reconocidas y 39 de los 40 hospitales del catálogo encontrados. No se incluyen en el repositorio. |
 | [Estándar OCDS 1.1](https://standard.open-contracting.org/1.1/es/) | Significado de `buyer`, `awards`, `items` y `classification`. |
 | Lista de productos del SERCOP con umbral de valor agregado ecuatoriano, corte del 29 de diciembre de 2025 | 857 códigos CPC de medicinas, de donde salen las 804 medicinas de `catalogs/medicines.csv` (nombre, forma y concentración). |
 
 `unit.value.amount` significa precio por unidad o total del renglón según el procedimiento de compra.
 botica no usa precios para no arrastrar esa ambigüedad.
+
+Lo que enseñaron las órdenes reales y no dice la documentación:
+
+- Las del catálogo electrónico no traen fecha de adjudicación. Vale la del proceso.
+- Su código de medicina viene en `additionalClassifications`, con un punto: `35260.367686`.
+- Muchas describen el producto solo con el nombre genérico. Si ese nombre tiene una sola presentación en la lista, se reconoce; si tiene varias, queda fuera y se cuenta.
+- Una misma entidad cambia de nombre con los años. Lo que no cambia es su RUC.
+- En esas órdenes, desde 2022 casi ningún hospital repite la compra de insulina por catálogo. "No consta otra compra" puede querer decir que ahora compra por otra vía.
 
 ## Hospitales
 
@@ -68,14 +81,16 @@ Lo que no se pudo comprobar en una fuente oficial. Conviene revisarlo antes de u
 |---|---|
 | "Abastecimiento" es la parte de las medicinas que un establecimiento debe tener y sí tiene. | El manual del MSP no define el término y las notas de prensa tampoco. |
 | Las cifras por provincia son de la dirección provincial del MSP. No incluyen al IESS, a las Fuerzas Armadas ni a la Policía. | La nota habla del Ministerio; no lo dice de forma expresa. |
-| El gráfico de provincias refleja bien el documento original. | El medio indica que lo generó con una herramienta automática a partir del documento. |
+| La tabla de provincias que publicó la prensa copia bien el informe interno. | El informe original no es público. |
 | Los promedios de Primicias (cerca de 45 %) y Ecuador Chequea (54,3 %) para diciembre de 2025 difieren porque miden conjuntos distintos de establecimientos. | Ninguno explica la diferencia. |
 | La fecha de adjudicación marca el momento de la compra. | La entrega puede llegar semanas o meses después, y los datos no la traen. |
 | Una compra dentro de los 30 días siguientes a otra es la misma, partida en dos. | Es una convención del proyecto, no una regla del SERCOP. |
 
-## Qué falta comprobar con datos reales
+## Qué se comprobó con datos reales y qué falta
 
-Los archivos del registro pesan más de 1 GB. El cálculo se probó con compras inventadas que copian su
-formato y sus defectos. El acierto con compras reales lo mide el flujo
-[`datos.yml`](../.github/workflows/datos.yml) y queda escrito en su resumen. Hasta entonces, el número
-que muestra la página es el de la muestra y lo dice.
+- El 24 de diciembre de 2026 [`datos.yml`](../.github/workflows/datos.yml) descargó y leyó los nueve
+  archivos de 2018 a 2026, unos 800 MB, en ocho minutos. Las compras llegaban al 7 de noviembre.
+- Esa lectura usó la primera versión del lector, que dejaba fuera las órdenes descritas solo con el nombre
+  genérico. Falta repetirla con la actual. El resultado queda en el resumen del flujo y en la página
+  "Cómo sabemos": cuántos renglones se leyeron, cuántos quedaron fuera y por qué.
+- El cálculo de riesgo vuelve a dar examen en cada lectura. Con insulina no aportó nada y no se publicó.

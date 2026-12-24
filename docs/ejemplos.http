@@ -7,15 +7,15 @@ GET {{servidor}}/health
 ### Todo lo vigente
 GET {{servidor}}/api/v1/reports
 
-### Un hospital de la muestra
-GET {{servidor}}/api/v1/reports?hospital=hospital-de-muestra-mortino-023
+### Un hospital
+GET {{servidor}}/api/v1/reports?hospital=vicente-corral-moscoso
 
 ### Contar una visita (cambia la fecha: tiene que ser de los últimos 14 días)
 POST {{servidor}}/api/v1/reports
 Content-Type: application/json
 
 {
-  "hospital": "hospital-de-muestra-capuli-007",
+  "hospital": "vicente-corral-moscoso",
   "medicine": "paracetamol-solido-oral-500-mg",
   "outcome": "missing",
   "visited_on": "2026-12-24"
